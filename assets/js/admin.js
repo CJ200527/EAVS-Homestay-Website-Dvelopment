@@ -106,3 +106,135 @@ document.addEventListener('DOMContentLoaded', function () {
     setTimeout(function () { sk.style.display = 'none'; }, 400);
   }, 1100);
 });
+
+// ---- Instant hover helper (v0.15.2) ----------------------------------------
+// Native title tooltips wait about a second and render tiny. Convert them to
+// data-tip and draw one shared body-level label instead, so table scroll
+// containers and sticky headers cannot clip it.
+(function () {
+  var tip = null, timer = null;
+  function ensure() {
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.className = 'eav-tip';
+      tip.setAttribute('role', 'tooltip');
+      document.body.appendChild(tip);
+    }
+    return tip;
+  }
+  function place(el) {
+    var txt = el.getAttribute('data-tip');
+    if (!txt) return;
+    var t = ensure();
+    t.textContent = txt;
+    t.classList.add('on');
+    var r = el.getBoundingClientRect(), w = t.offsetWidth, h = t.offsetHeight;
+    var left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 8));
+    var top = r.top - h - 10;
+    if (top < 8) top = r.bottom + 10;
+    t.style.left = left + 'px';
+    t.style.top = top + 'px';
+  }
+  function hide() { if (tip) tip.classList.remove('on'); }
+  document.addEventListener('DOMContentLoaded', function () {
+    var els = document.querySelectorAll('[title]');
+    for (var i = 0; i < els.length; i++) {
+      els[i].setAttribute('data-tip', els[i].getAttribute('title'));
+      els[i].removeAttribute('title');
+    }
+  });
+  document.addEventListener('pointerover', function (e) {
+    var el = e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
+    if (!el) return;
+    clearTimeout(timer);
+    timer = setTimeout(function () { place(el); }, 120);
+  });
+  document.addEventListener('pointerout', function (e) {
+    var el = e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
+    if (el && el.contains(e.relatedTarget)) return;
+    clearTimeout(timer);
+    hide();
+  });
+  window.addEventListener('scroll', hide, true);
+  document.addEventListener('click', hide, true);
+})();
+
+// ---- Two-step guard (v0.15) ------------------------------------------------
+// Any form with data-guard="1" shows a confirm modal; "2" adds a password step
+// that the server re-checks against the signed-in admin. Nothing is sent until
+// the last step passes.
+(function () {
+  var pending = null, SWAP = 180;
+  function modal(id) {
+    var el = document.getElementById(id);
+    return (el && window.bootstrap) ? bootstrap.Modal.getOrCreateInstance(el) : null;
+  }
+  document.addEventListener('submit', function (e) {
+    var f = e.target;
+    if (!f || !f.matches || !f.matches('form[data-guard]')) return;
+    if (f.dataset.guardDone === '1') return;
+    e.preventDefault();
+    pending = f;
+    var step = f.getAttribute('data-guard') || '1';
+    var msg = f.getAttribute('data-guard-msg') || 'Are you sure?';
+    var title = f.getAttribute('data-guard-title') || 'Please confirm';
+    var target = f.getAttribute('data-guard-target') || '';
+    var t1 = document.getElementById('guard1Title'); if (t1) t1.textContent = title;
+    var m1 = document.getElementById('guard1Msg'); if (m1) m1.textContent = msg;
+    var t2 = document.getElementById('guard2Target'); if (t2) t2.textContent = target || msg;
+    var cont = document.getElementById('guardContinue');
+    if (cont) cont.textContent = step === '2' ? 'Continue' : 'Yes, confirm';
+    var g = modal('guard1'); if (g) g.show();
+  }, true);
+  document.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('#guardContinue') : null;
+    if (!btn || !pending) return;
+    var g1 = modal('guard1'); if (g1) g1.hide();
+    if ((pending.getAttribute('data-guard') || '1') === '2') {
+      var p = document.getElementById('guardPass'); if (p) p.value = '';
+      setTimeout(function () {
+        var g2 = modal('guard2'); if (g2) g2.show();
+        setTimeout(function () { var p2 = document.getElementById('guardPass'); if (p2) p2.focus(); }, 220);
+      }, SWAP);
+    } else {
+      pending.dataset.guardDone = '1'; pending.submit();
+    }
+  });
+  // Delegated: the guard modals are printed after this script, so binding
+  // directly to #guardPassForm at parse time would find nothing and the modal
+  // would post its own empty form instead of the guarded one.
+  document.addEventListener('submit', function (e) {
+    var pf = e.target;
+    if (!pf || !pf.id || pf.id !== 'guardPassForm') return;
+    e.preventDefault();
+    if (!pending) return;
+    var input = document.getElementById('guardPass');
+    if (!input || !input.value) { if (input) input.focus(); return; }
+    var h = document.createElement('input');
+    h.type = 'hidden'; h.name = 'admin_password'; h.value = input.value;
+    pending.appendChild(h);
+    pending.dataset.guardDone = '1';
+    var g2 = modal('guard2'); if (g2) g2.hide();
+    setTimeout(function () { pending.submit(); }, SWAP);
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest ? e.target.closest('[data-toggle-pass]') : null;
+    if (!b) return;
+    var inp = document.getElementById(b.getAttribute('data-toggle-pass'));
+    if (!inp) return;
+    var show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    b.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+  });
+  // Pages reached with ?edit=… open their edit modal once, then clean the URL.
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.querySelector('[data-auto-open]');
+    if (!el || !window.bootstrap) return;
+    bootstrap.Modal.getOrCreateInstance(el).show();
+    el.addEventListener('hidden.bs.modal', function () {
+      try {
+        if (location.search.indexOf('edit=') !== -1 && history.replaceState) history.replaceState(null, '', location.pathname);
+      } catch (err) {}
+    }, { once: true });
+  });
+})();

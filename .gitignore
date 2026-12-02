@@ -1,0 +1,6 @@
+# Guest uploads: proof filenames are private. Keep only the seeded demo image.
+/uploads/proofs/*
+!/uploads/proofs/demo-proof.jpg
+
+# Local database snapshots contain guest data.
+/tools/*.sql

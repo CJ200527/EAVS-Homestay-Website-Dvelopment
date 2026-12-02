@@ -12,9 +12,24 @@ CREATE TABLE IF NOT EXISTS rooms (
   price_per_night DECIMAL(10,2) NOT NULL DEFAULT 3000.00,
   description TEXT,
   image_urls TEXT,
+  bed_type VARCHAR(120) DEFAULT NULL,
+  amenities TEXT DEFAULT NULL,
+  perk_note VARCHAR(160) DEFAULT NULL,
   status ENUM('pending','active') NOT NULL DEFAULT 'pending',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Room gallery (v0.15): every uploaded photo, in display order. The cover photo
+-- stays in rooms.image_urls (this table feeds the guest gallery and room cards).
+CREATE TABLE IF NOT EXISTS room_images (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  room_id INT NOT NULL,
+  path VARCHAR(255) NOT NULL,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_ri_room (room_id, sort_order),
+  FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Bookings Table
 -- v0.12 "Instant Reservation": booking_status 'Confirmed' replaces the old
@@ -35,15 +50,36 @@ CREATE TABLE IF NOT EXISTS bookings (
   reservation_fee DECIMAL(10,2) NOT NULL DEFAULT 1000.00,
   amount_paid DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   payment_type ENUM('Advance','Full') NOT NULL DEFAULT 'Advance',
-  payment_method ENUM('Cash','GCash','Maya') NOT NULL DEFAULT 'Cash',
+  payment_method ENUM('Cash','GCash','Maya','Bank') NOT NULL DEFAULT 'Cash',
   payment_status ENUM('Unpaid','Part Paid','Fully Paid') NOT NULL DEFAULT 'Unpaid',
   proof_image VARCHAR(255) DEFAULT NULL,
+  payment_verified_at DATETIME DEFAULT NULL,
+  hold_expires_at DATETIME DEFAULT NULL,
   booking_status ENUM('Confirmed','Declined','Completed','CheckedIn','CheckedOut') NOT NULL DEFAULT 'Confirmed',
+  cancel_reason ENUM('guest','homestay','expired') DEFAULT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE,
   INDEX idx_room_dates (room_id, check_in, check_out),
   INDEX idx_status (booking_status)
 );
+
+-- Money ledger (v0.13): amount_paid is always the sum of these rows.
+-- kind=payment adds money, kind=refund subtracts, everything else is history.
+CREATE TABLE IF NOT EXISTS booking_events (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  booking_id INT NOT NULL,
+  kind ENUM('created','payment','refund','status','note','expired') NOT NULL,
+  amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  method VARCHAR(20) DEFAULT NULL,
+  reference VARCHAR(100) DEFAULT NULL,
+  proof_image VARCHAR(255) DEFAULT NULL,
+  note TEXT DEFAULT NULL,
+  actor VARCHAR(80) DEFAULT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_be_booking (booking_id, created_at),
+  KEY idx_be_kind_date (kind, created_at),
+  FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Admins Table (owner creates staff, no public signup)
 CREATE TABLE IF NOT EXISTS admins (

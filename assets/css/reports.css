@@ -1,0 +1,86 @@
+/* reports.css — Reports hub, report pages, booking history, toast icons.
+   Add-on layer; ocean palette preserved. Offline, system fonts only. */
+
+/* ---- toast icon (flash toasts have no sprite dependency on login) ---- */
+.toast-ico { width: 16px; height: 16px; flex: 0 0 auto; }
+
+/* ---- motion ---- */
+@keyframes eavPop { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes eavFade { from { opacity: 0; } to { opacity: 1; } }
+.report-page { animation: eavFade .35s ease both; }
+.report-card { animation: eavPop .5s cubic-bezier(.2,.8,.2,1) both; }
+.report-card:nth-child(2) { animation-delay: .08s; }
+.report-card:nth-child(3) { animation-delay: .16s; }
+@media (prefers-reduced-motion: reduce) {
+  .report-page, .report-card { animation: none; }
+  .report-card:hover { transform: none; }
+}
+
+/* ---- hub ---- */
+.report-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+@media (max-width: 900px) { .report-grid { grid-template-columns: 1fr; } }
+.report-card {
+  display: flex; flex-direction: column; gap: .55rem;
+  background: rgba(255,255,255,.86); border: 1px solid #cfe6f5; border-radius: 16px;
+  padding: 1.25rem 1.25rem 1.1rem; text-decoration: none; color: var(--ink);
+  box-shadow: 0 8px 24px rgba(13,71,161,.08);
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.report-card:hover { transform: translateY(-3px); box-shadow: 0 14px 32px rgba(13,71,161,.16); border-color: #9fd3ec; color: var(--ink); }
+.report-card-icon {
+  width: 46px; height: 46px; border-radius: 13px; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, rgba(14,107,168,.14), rgba(45,212,191,.18));
+  color: var(--ocean); border: 1px solid rgba(14,107,168,.16);
+}
+.report-card-icon svg { width: 23px; height: 23px; }
+.report-card h5 { margin: 0; font-size: 1.12rem; }
+.report-card p { margin: 0; color: #5b6b7a; font-size: .9rem; line-height: 1.45; flex: 1; }
+.report-card-go { color: var(--ocean2); font-weight: 700; font-size: .86rem; }
+
+/* ---- report page chrome ---- */
+.report-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .8rem; margin-bottom: .9rem; }
+.report-head h4 { margin: 0; }
+.report-head .hint { color: #6b7a8d; font-size: .85rem; }
+.report-actions { display: flex; gap: .45rem; flex-wrap: wrap; }
+.report-toolbar { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; }
+.report-toolbar .fld { display: flex; flex-direction: column; gap: .2rem; }
+.report-toolbar label { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: #6b7a8d; font-weight: 700; }
+.report-toolbar input, .report-toolbar select { min-width: 130px; }
+.report-toolbar .grow { flex: 1 1 200px; }
+.report-pill { display: inline-flex; gap: .3rem; background: #eef6fb; border: 1px solid #d6e8f2; border-radius: 999px; padding: .2rem; }
+.report-pill a { padding: .28rem .7rem; border-radius: 999px; text-decoration: none; color: var(--ocean); font-size: .82rem; font-weight: 600; }
+.report-pill a.on { background: var(--ocean); color: #fff; }
+
+/* ---- summary boxes ---- */
+.report-summary { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: .8rem; margin: 0 0 1rem; }
+@media (max-width: 900px) { .report-summary { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+.rs-box { background: rgba(255,255,255,.8); border: 1px solid #d9eaf3; border-radius: 12px; padding: .7rem .85rem; }
+.rs-box .k { font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; color: #6b7a8d; font-weight: 700; }
+.rs-box .v { font-family: Georgia, serif; font-size: 1.25rem; color: var(--ocean); font-weight: 700; }
+.rs-box .s { font-size: .76rem; color: #6b7a8d; }
+
+/* ---- tables ---- */
+.report-table { font-size: .86rem; }
+.report-table th { white-space: nowrap; background: #eaf4fa; color: var(--ocean); font-size: .76rem; text-transform: uppercase; letter-spacing: .04em; }
+.report-table td { vertical-align: middle; }
+.report-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.report-table tfoot td { font-weight: 700; background: #f5fafd; }
+.report-empty { color: #6b7a8d; padding: 1.2rem; text-align: center; }
+
+/* ---- booking history timeline (view modal) ---- */
+.b-history { border-left: 2px solid #dfeaf2; margin-left: .35rem; padding-left: .9rem; }
+.b-ev { position: relative; padding: 0 0 .8rem .1rem; }
+.b-ev:last-child { padding-bottom: 0; }
+.b-ev-dot { position: absolute; left: -1.28rem; top: .32rem; width: 10px; height: 10px; border-radius: 50%; background: #9fb3c2; border: 2px solid #fff; box-shadow: 0 0 0 2px #dfeaf2; }
+.b-ev-dot.ok { background: #1e8e5a; }
+.b-ev-dot.bad { background: #c62828; }
+.b-ev-body { font-size: .88rem; line-height: 1.45; }
+.b-ev-body small { font-size: .76rem; }
+
+/* ---- print keep it clean if someone prints the page ---- */
+@media print {
+  .ad-side, .head-strip, .tool-card, .report-actions, .report-toolbar, .toast-container { display: none !important; }
+  .ad-main { margin: 0 !important; }
+  body { background: #fff !important; }
+  .ad-card { box-shadow: none !important; border: 1px solid #ddd !important; }
+}

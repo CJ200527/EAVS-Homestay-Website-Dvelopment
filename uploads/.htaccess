@@ -1,0 +1,12 @@
+# Never execute uploads as code.
+<IfModule mod_authz_core.c>
+  <FilesMatch "\.(php|phtml|phar|pl|py|cgi|sh)$">
+    Require all denied
+  </FilesMatch>
+</IfModule>
+<IfModule !mod_authz_core.c>
+  <FilesMatch "\.(php|phtml|phar|pl|py|cgi|sh)$">
+    Order allow,deny
+    Deny from all
+  </FilesMatch>
+</IfModule>

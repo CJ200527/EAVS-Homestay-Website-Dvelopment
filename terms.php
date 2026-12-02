@@ -4,6 +4,7 @@ $back = isset($_GET['from']) && $_GET['from'] === 'booking' ? 'booking.php' : 'i
 <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Terms &amp; Conditions - EAV's Homestay</title>
 <link rel="icon" href="assets/images/logo.jpg">
+<link rel="preload" as="image" href="assets/images/outside/526532030_122133411140410695_3817852151501581650_n.jpg" fetchpriority="high">
 <link href="assets/vendor/bootstrap.min.css?v=20251017" rel="stylesheet">
 <link href="assets/css/style.css?v=20251017" rel="stylesheet">
 </head><body>
@@ -15,7 +16,7 @@ $back = isset($_GET['from']) && $_GET['from'] === 'booking' ? 'booking.php' : 'i
 </nav>
 
 <header class="telly-hero" style="min-height:34vh">
-  <img class="bg" src="assets/images/outside/526532030_122133411140410695_3817852151501581650_n.jpg" alt="EAV's Homestay">
+  <img class="bg" src="assets/images/outside/526532030_122133411140410695_3817852151501581650_n.jpg" alt="EAV's Homestay" fetchpriority="high" decoding="async">
   <div class="overlay"></div>
   <div class="container content text-center">
     <h1 class="banner-title serif">Terms &amp; Conditions</h1>

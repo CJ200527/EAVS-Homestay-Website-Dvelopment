@@ -1,4 +1,5 @@
-<?php require 'config/db.php'; require 'config/helpers.php';
+<?php require 'config/db.php'; require 'config/helpers.php'; require 'config/money.php';
+money_expire_stale_holds($conn);
 $today=date('Y-m-d');
 $rooms = $conn->query("SELECT * FROM rooms WHERE status='active'")->fetch_all(MYSQLI_ASSOC);
 $errors=[];
@@ -30,39 +31,31 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   elseif($ci>=$co)$errors[]='Check-out must be after check-in.';
   if($guests<1||$guests>12)$errors[]='Number of guests must be between 1 and 12.';
   if(!in_array($ptype,['Advance','Full']))$errors[]='Invalid payment option.';
-  if(!in_array($pmethod,['Cash','GCash','Maya']))$errors[]='Invalid payment method.';
+  if(!in_array($pmethod,['Cash','GCash','Maya','Bank']))$errors[]='Invalid payment method.';
   // Terms gate is enforced SERVER-SIDE; the checkbox attribute alone is bypassable.
   if(empty($pref['agree']))$errors[]='You must agree to the Terms & Conditions to continue.';
 
   $st=$conn->prepare("SELECT * FROM rooms WHERE id=?");$st->bind_param('i',$room_id);$st->execute();
   $room=$st->get_result()->fetch_assoc(); if(!$room||($room['status']??'active')!=='active')$errors[]='Room not available.';
 
-  // Proof of payment is required for EVERY method, cash included: a face-to-face
-  // handover is still evidence, and it settles disputes about what was paid.
+  // Digital payments need evidence at booking time. Cash is collected face-to-face
+  // by staff, who upload the proof and record it in the ledger when they receive it.
   $proof=null;
   if(!$errors){
-    if(empty($_FILES['proof']['name']))$errors[]='Upload a photo or screenshot of your payment.';
-    else{
-      $ext=strtolower(pathinfo($_FILES['proof']['name'],PATHINFO_EXTENSION));
-      if(!in_array($ext,['jpg','jpeg','png','webp']))$errors[]='Proof must be jpg/png/webp.';
-      elseif($_FILES['proof']['size']>2*1024*1024)$errors[]='Proof screenshot must be under 2MB.';
-      else{
-        $dir=__DIR__.'/uploads/proofs/'; if(!is_dir($dir))mkdir($dir,0755,true);
-        $fname=time().'_'.preg_replace('/[^a-z0-9._-]/i','',basename($_FILES['proof']['name']));
-        if(!move_uploaded_file($_FILES['proof']['tmp_name'],$dir.$fname))$errors[]='Failed to save the payment screenshot.';
-        else $proof='uploads/proofs/'.$fname;
-      }
+    $needsProof = in_array($pmethod,['GCash','Maya','Bank'],true);
+    if($needsProof && empty($_FILES['proof']['name'])) $errors[]='Upload a photo or screenshot of your GCash/Maya/Bank payment.';
+    if(!empty($_FILES['proof']['name'])){
+      $proofErr='';
+      $proof=money_store_proof($_FILES['proof'],$proofErr,'guest');
+      if($proofErr) $errors[]=$proofErr;
     }
   }
 
   if(!$errors){
     $nights=nights_between($ci,$co); $total=$nights*(float)$room['price_per_night'];
-    // Money model: proof was uploaded, so money changed hands for every method
-    // (cash included). Advance pays the non-refundable reservation fee; Full pays
-    // the total. There is no longer a Cash = "collect nothing up front" case.
+    // Booking reserves dates, not money: amount_paid stays 0 until staff verify a
+    // payment. The chosen option (Advance/Full) is the guest's intent.
     $fee=RESERVATION_FEE;   // bind_param needs a variable, not a constant
-    $amountPaid = ($ptype==='Advance') ? min($fee, $total) : $total;
-    $payStatus = ($amountPaid<=0) ? 'Unpaid' : (($amountPaid+0.005 >= $total) ? 'Fully Paid' : 'Part Paid');
 
     // Serialised check-then-insert: prevents two guests claiming the same night.
     $conn->begin_transaction();
@@ -73,23 +66,37 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
       $conn->rollback();
       $errors[]='Sorry, those dates were just taken. Please pick different dates.';
     } else {
-      // i s s i s s d d d s s s s
-      $ins=$conn->prepare("INSERT INTO bookings (room_id,guest_name,phone,num_guests,check_in,check_out,total_amount,reservation_fee,amount_paid,payment_type,payment_method,payment_status,proof_image,booking_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'Confirmed')");
-      $ins->bind_param('ississdddssss',$room_id,$name,$phone,$guests,$ci,$co,$total,$fee,$amountPaid,$ptype,$pmethod,$payStatus,$proof);
+      $ins=$conn->prepare("INSERT INTO bookings (room_id,guest_name,phone,num_guests,check_in,check_out,total_amount,reservation_fee,amount_paid,payment_type,payment_method,payment_status,proof_image,booking_status,hold_expires_at) VALUES (?,?,?,?,?,?,?,?,0,?,?,'Unpaid',?,'Confirmed',DATE_ADD(NOW(), INTERVAL 24 HOUR))");
+      $ins->bind_param('ississddsss',$room_id,$name,$phone,$guests,$ci,$co,$total,$fee,$ptype,$pmethod,$proof);
       if(!$ins->execute()){ $conn->rollback(); $errors[]='Could not save your booking. Please try again.'; }
-      else { $conn->commit(); header("Location: booking-success.php?id=".$ins->insert_id); exit; }
+      else {
+        $bid=$ins->insert_id;
+        money_event($conn,$bid,'created',0,$pmethod,null,$proof,'Booking created at the website. Intended: '.$ptype.' via '.$pmethod.'. Awaiting staff verification.','guest');
+        $conn->commit(); header("Location: booking-success.php?id=".$bid); exit;
+      }
     }
   }
 }
 $selId=(int)($pref['room_id']??1);
+$preloadImage = 'assets/images/outside/526532030_122133411140410695_3817852151501581650_n.jpg';
 require 'includes/header.php';
 $roomMap=[]; foreach($rooms as $r){$roomMap[(int)$r['id']]=$r;}
 $sel=$roomMap[$selId]??($rooms[0]??null);
 $selPrice = $sel ? (float)$sel['price_per_night'] : 0;
+$roomPayload=[];
+foreach($rooms as $r){
+  $roomPayload[]=[
+    'id'=>(int)$r['id'],'name'=>$r['room_name'],'price'=>(float)$r['price_per_night'],
+    'price_fmt'=>peso($r['price_per_night']),'desc'=>$r['description'],'img'=>$r['image_urls'],
+    'bed'=>room_bed_label($r),'cap'=>(int)$r['capacity'],
+    'amenities'=>room_amenities($r),'perk'=>trim((string)($r['perk_note']??'')),
+    'gallery'=>array_values(room_photos($conn,$r)),
+  ];
+}
 ?>
 <!-- TELLY BANNER -->
 <section class="telly-hero" style="min-height:44vh">
-  <img class="bg" src="assets/images/outside/526532030_122133411140410695_3817852151501581650_n.jpg" alt="Booking banner">
+  <img class="bg" src="assets/images/outside/526532030_122133411140410695_3817852151501581650_n.jpg" alt="Booking banner" fetchpriority="high" decoding="async">
   <div class="overlay"></div>
   <div class="container content text-center">
     <h1 class="banner-title serif">Booking</h1>
@@ -124,9 +131,10 @@ $selPrice = $sel ? (float)$sel['price_per_night'] : 0;
         <option value="Cash" <?php echo $pref['payment_method']==='Cash'?'selected':''; ?>>Cash</option>
         <option value="GCash" <?php echo $pref['payment_method']==='GCash'?'selected':''; ?>>GCash</option>
         <option value="Maya" <?php echo $pref['payment_method']==='Maya'?'selected':''; ?>>Maya</option>
+        <option value="Bank" <?php echo $pref['payment_method']==='Bank'?'selected':''; ?>>Bank Transfer</option>
       </select></div>
-      <div class="col-12"><label class="form-label">Payment Proof</label><input type="file" name="proof" accept="image/*" class="form-control" required>
-        <small class="text-muted">Required for every payment method, cash included. jpg/png/webp, under 2MB.</small></div>
+      <div class="col-12"><label class="form-label">Payment Proof</label><input type="file" id="proofInput" name="proof" accept="image/*" class="form-control">
+        <small class="text-muted" id="proofHint">Required for GCash, Maya and Bank. jpg/png/webp, up to 50MB.</small></div>
       <div class="col-12"><div id="totalHint" class="text-primary small"></div></div>
       <div class="col-12">
         <div class="form-check">
@@ -139,14 +147,14 @@ $selPrice = $sel ? (float)$sel['price_per_night'] : 0;
       </div>
       <div class="col-12 text-center">
         <button type="submit" class="btn btn-warning btn-pill btn-lg btn-arrow" id="bookBtn"><span>Book Now</span></button>
-        <small class="text-muted d-block mt-2">Dates are reserved instantly. ₱<?php echo number_format(RESERVATION_FEE,0); ?> reservation fee is non-refundable.</small>
+        <small class="text-muted d-block mt-2">Your dates are reserved for 24 hours while we verify your payment. The ₱<?php echo number_format(RESERVATION_FEE,0); ?> reservation fee is non-refundable once paid.</small>
       </div>
     </div>
   </div></div>
   <!-- RIGHT: room picture card -->
   <?php if($sel): ?>
   <div class="col-lg-5"><div class="room-card" id="bookRoomCard">
-    <img id="bookRoomImg" src="<?php echo esc($sel['image_urls']); ?>" alt="Selected room">
+    <img id="bookRoomImg" src="<?php echo esc($sel['image_urls']); ?>" alt="Selected room" decoding="async">
     <div class="p-3">
       <h3 class="serif" id="bookRoomName"><?php echo esc($sel['room_name']); ?></h3>
       <p class="price" id="bookRoomPrice"><?php echo peso($sel['price_per_night']); ?> / night</p>
@@ -160,7 +168,7 @@ $selPrice = $sel ? (float)$sel['price_per_night'] : 0;
   <h3 class="serif">Room Details</h3>
   <table class="spec-table" style="max-width:560px" id="bookSpecTable"></table>
   <div class="row g-1 gallery mt-2" id="bookThumbs"></div>
-  <div class="alert alert-warning mt-2" id="bookScooter" style="display:none"><b>Base package includes FREE 1-day scooter rental!</b></div>
+  <div class="alert alert-warning mt-2" id="bookScooter" style="display:none"></div>
 </div>
 </form></div>
 
@@ -185,8 +193,7 @@ $selPrice = $sel ? (float)$sel['price_per_night'] : 0;
 </div>
 <script>
 // Offline room data (local, no fetch needed for card swap; availability still uses local PHP endpoint)
-const ROOMS = <?php echo json_encode(array_map(fn($r)=>['id'=>(int)$r['id'],'name'=>$r['room_name'],'price'=>(float)$r['price_per_night'],'price_fmt'=>peso($r['price_per_night']),'desc'=>$r['description'],'img'=>$r['image_urls'],'bed'=>((int)$r['id']===1?'Wooden bunk beds':'Queen + bunks'),'cap'=>(int)$r['capacity'],'scooter'=>((int)$r['id']===1)], $rooms)); ?>;
-const GALS = {1: <?php echo json_encode(array_values(glob('assets/images/room1/*.jpg'))); ?>, 2: <?php echo json_encode(array_values(glob('assets/images/room2/*.jpg'))); ?>};
+const ROOMS = <?php echo json_encode($roomPayload, JSON_UNESCAPED_UNICODE); ?>;
 const RESFEE = <?php echo (float)RESERVATION_FEE; ?>;
 const money = n => '₱' + Number(n).toLocaleString('en-PH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 function selRoom(){ const v=document.getElementById('room_id').value; return ROOMS.find(x=>x.id==v)||ROOMS[0]; }
@@ -196,9 +203,11 @@ function paintRoom(){
   document.getElementById('bookRoomName').textContent=r.name;
   document.getElementById('bookRoomPrice').textContent=r.price_fmt+' / night';
   document.getElementById('bookRoomDesc').textContent=r.desc;
-  document.getElementById('bookSpecTable').innerHTML=`<tr><td><b>Price:</b></td><td class="price"><b>${r.price_fmt}</b> /night</td></tr><tr><td><b>Capacity:</b></td><td>Up to ${r.cap} guests</td></tr><tr><td><b>Bed:</b></td><td>${r.bed}</td></tr><tr><td><b>Check-in:</b></td><td>From ${<?php echo json_encode(CHECK_IN_TIME); ?>}</td></tr><tr><td><b>Check-out:</b></td><td>By ${<?php echo json_encode(CHECK_OUT_TIME); ?>}</td></tr><tr><td><b>Services:</b></td><td>AC, TV, dispenser, dining, free Wi-Fi${r.scooter?' + FREE scooter':''}</td></tr>`;
-  document.getElementById('bookThumbs').innerHTML=(GALS[r.id]||[]).slice(0,3).map(s=>`<div class="col-4"><img src="${s}" alt="thumb"></div>`).join('');
-  document.getElementById('bookScooter').style.display=r.scooter?'block':'none';
+  const svc=(r.amenities&&r.amenities.length)?r.amenities.join(', '):'Free Wi-Fi';
+  document.getElementById('bookSpecTable').innerHTML=`<tr><td><b>Price:</b></td><td class="price"><b>${r.price_fmt}</b> /night</td></tr><tr><td><b>Capacity:</b></td><td>Up to ${r.cap} guests</td></tr><tr><td><b>Bed:</b></td><td>${r.bed}</td></tr><tr><td><b>Check-in:</b></td><td>From ${<?php echo json_encode(CHECK_IN_TIME); ?>}</td></tr><tr><td><b>Check-out:</b></td><td>By ${<?php echo json_encode(CHECK_OUT_TIME); ?>}</td></tr><tr><td><b>Services:</b></td><td>${svc}</td></tr>`;
+  document.getElementById('bookThumbs').innerHTML=(r.gallery||[]).slice(1,4).map(s=>`<div class="col-4"><img src="${s}" alt="thumb" loading="lazy" decoding="async"></div>`).join('');
+  document.getElementById('bookScooter').style.display=r.perk?'block':'none';
+  document.getElementById('bookScooter').textContent=r.perk?((r.perk.toLowerCase().indexOf('scooter')!==-1?'🛵 ':'🎁 ')+r.perk):'';
   paintHint();
 }
 function paintHint(){
@@ -213,9 +222,22 @@ function paintHint(){
   el.innerHTML = `<b>${nights} night${nights===1?'':'s'} × ${r.price_fmt}</b> = <b>${money(total)}</b><br>`
     + `Reservation fee (non-refundable): ${money(fee)}<br>`
     + (pt==='Advance'
-        ? `Pay now: <b>${money(fee)}</b> · Balance due on arrival: <b>${money(bal)}</b>`
-        : `Pay now (full): <b>${money(total)}</b>`);
+        ? `Intended payment now: <b>${money(fee)}</b> · Balance on arrival: <b>${money(bal)}</b>`
+        : `Intended payment: <b>${money(total)}</b> (full)`)
+    + `<br><span class="text-muted">Submitting reserves your dates for 24 hours. Staff verify the payment before it counts as paid.</span>`;
 }
+// The proof is required only when the guest pays digitally at booking time.
+function syncProof(){
+  const p=document.getElementById('proofInput'), h=document.getElementById('proofHint');
+  if(!p) return;
+  const digital = document.getElementById('payment_method').value !== 'Cash';
+  p.required = digital;
+  if(h) h.textContent = digital
+    ? 'Required for GCash, Maya and Bank. jpg/png/webp, up to 50MB.'
+    : 'Optional for cash — staff record your payment when you arrive.';
+}
+document.getElementById('payment_method').addEventListener('change',syncProof);
+syncProof();
 document.getElementById('room_id').addEventListener('change',paintRoom);
 document.getElementById('payment_type').addEventListener('change',paintHint);
 ['check_in','check_out'].forEach(id=>document.getElementById(id).addEventListener('change',paintHint));

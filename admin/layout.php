@@ -12,8 +12,8 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
     $db = $GLOBALS['conn'] ?? $conn;
     if ($db instanceof mysqli && !$db->connect_error) {
       $today = date('Y-m-d');
-      $p = $db->query("SELECT id,guest_name,room_id,check_in,check_out FROM bookings WHERE booking_status='Confirmed' ORDER BY created_at DESC LIMIT 5");
-      if ($p) while ($r = $p->fetch_assoc()) { $notif_items[] = ['t'=>'Confirmed booking #'.$r['id'].' — '.$r['guest_name'],'s'=>$r['check_in'].' → '.$r['check_out']]; }
+      $p = $db->query("SELECT id,guest_name,room_id,check_in,check_out,payment_verified_at FROM bookings WHERE booking_status='Confirmed' ORDER BY created_at DESC LIMIT 5");
+      if ($p) while ($r = $p->fetch_assoc()) { $need = empty($r['payment_verified_at']); $notif_items[] = ['t'=>($need ? 'Payment to verify' : 'Confirmed booking').' #'.$r['id'].' — '.$r['guest_name'],'s'=>$r['check_in'].' → '.$r['check_out']]; }
       $in = $db->query("SELECT guest_name FROM bookings WHERE booking_status IN ('Confirmed','CheckedIn') AND check_in='$today' LIMIT 5");
       if ($in) while ($r = $in->fetch_assoc()) { $notif_items[] = ['t'=>'Check-in today — '.$r['guest_name'],'s'=>'Arrival']; }
       $out = $db->query("SELECT guest_name FROM bookings WHERE booking_status IN ('CheckedIn','Confirmed') AND check_out='$today' LIMIT 5");
@@ -26,13 +26,15 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
 <title><?php echo htmlspecialchars($title); ?> - EAV's Admin</title>
 <link rel="icon" href="../assets/images/logo.jpg">
 <link href="../assets/vendor/bootstrap.min.css?v=20251017" rel="stylesheet">
-<link href="../assets/css/admin.css?v=20251017" rel="stylesheet">
+<link href="../assets/css/admin.css?v=20261122d" rel="stylesheet">
+<link href="../assets/css/reports.css?v=20261121" rel="stylesheet">
 </head><body<?php $bc=trim(($navi?'navi':($glass?'glass-dash':'')).($theme?' theme-'.$theme:'')); echo $bc?' class="'.$bc.'"':''; ?>>
 <?php if($glass && !$navi): ?><div class="glass-bg"></div><?php endif; ?>
 <?php if($navi): ?><div class="<?php echo $theme?'theme-bg':'navi-bg'; ?>"></div><?php endif; ?>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
 <symbol id="i-dash" viewBox="0 0 24 24"><path fill="currentColor" d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></symbol>
 <symbol id="i-book" viewBox="0 0 24 24"><path fill="currentColor" d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14v10zM9 14H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2z"/></symbol>
+<symbol id="i-report" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15v3M12 9v9M17 5v13"/></symbol>
 <symbol id="i-bed" viewBox="0 0 24 24"><path fill="currentColor" d="M7 13a2 2 0 0 0-2 2v4h2v-2h14v2h2v-6c0-1.1-.9-2-2-2H7zm0-6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4H5V7z"/></symbol>
 <symbol id="i-users" viewBox="0 0 24 24"><path fill="currentColor" d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm-8 0a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05A4.22 4.22 0 0 1 17 16.5V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></symbol>
 <symbol id="i-out" viewBox="0 0 24 24"><path fill="currentColor" d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8v-2H4V5z"/></symbol>
@@ -54,6 +56,10 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
 <symbol id="a-out2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></symbol>
 <symbol id="a-flag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></symbol>
 <symbol id="a-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></symbol>
+<symbol id="a-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></symbol>
+<symbol id="a-hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/></symbol>
+<symbol id="a-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="a-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
 <symbol id="k-inbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
 <symbol id="k-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.85 12.15L19 4"/><path d="M15 5l3 3"/></symbol>
 <symbol id="k-peso" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h9a4 4 0 0 1 0 8H6z"/><path d="M6 4v16"/><path d="M6 12h8"/><path d="M15 9v11"/></symbol>
@@ -67,6 +73,7 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
     <a href="bookings.php" class="side-link <?php echo $active==='book'?'on':''; ?>"><svg class="nav-ic"><use href="#i-book"/></svg> Booking</a>
     <span class="ad-sec">Manage</span>
     <a href="rooms.php" class="side-link <?php echo $active==='rooms'?'on':''; ?>"><svg class="nav-ic"><use href="#i-bed"/></svg> Rooms</a>
+    <a href="reports.php" class="side-link <?php echo $active==='reports'?'on':''; ?>"><svg class="nav-ic"><use href="#i-report"/></svg> Reports</a>
     <?php if($owner): ?><a href="users.php" class="side-link <?php echo $active==='users'?'on':''; ?>"><svg class="nav-ic"><use href="#i-users"/></svg> Users</a><?php endif; ?>
   </nav>
   <nav class="ad-bottom">
@@ -113,7 +120,7 @@ function admin_shell_close() { ?>
 </div></div>
 <script src="../assets/vendor/bootstrap.bundle.min.js?v=20251017"></script>
 <script src="../assets/vendor/fullcalendar.min.js?v=20251017"></script>
-<script src="../assets/js/admin.js?v=20251017"></script>
+<script src="../assets/js/admin.js?v=20261122c"></script>
 <script>
 // Generic confirm modal for admin actions (offline Bootstrap)
 function askConfirm(msg, href){
@@ -127,6 +134,23 @@ function askConfirm(msg, href){
 <div class="modal-header"><h5 class="modal-title serif">Please confirm</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
 <div class="modal-body" id="cfMsg"></div>
 <div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><a id="cfBtn" href="#" class="btn btn-ocean" style="background:#0A4A7A;color:#fff">Confirm</a></div>
+</div></div></div>
+<!-- Two-step guard: form[data-guard="1|2"] -> confirm -> (own password) -> submit. JS in admin.js. -->
+<div class="modal fade" id="guard1" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+<div class="modal-header"><h5 class="modal-title serif" id="guard1Title">Please confirm</h5><button class="btn-close" data-bs-dismiss="modal" type="button"></button></div>
+<div class="modal-body"><p id="guard1Msg" class="mb-0"></p></div>
+<div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button class="btn btn-ocean" id="guardContinue" type="button" style="background:#0A4A7A;color:#fff">Continue</button></div>
+</div></div></div>
+<div class="modal fade" id="guard2" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+<form id="guardPassForm" autocomplete="off">
+<div class="modal-header"><h5 class="modal-title serif"><svg class="nav-ic me-1"><use href="#a-lock"/></svg> Confirm with your password</h5><button class="btn-close" data-bs-dismiss="modal" type="button"></button></div>
+<div class="modal-body">
+<p class="mb-1">You are about to: <b id="guard2Target"></b></p>
+<p class="text-muted small">Enter the password of the account you are signed in with. Nothing changes if it is wrong.</p>
+<div class="input-group"><input type="password" class="form-control" id="guardPass" placeholder="Your admin password" autocomplete="current-password"><button class="btn btn-outline-secondary" type="button" data-toggle-pass="guardPass" aria-label="Show password"><svg class="nav-ic"><use href="#a-eye"/></svg></button></div>
+</div>
+<div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button class="btn btn-danger" type="submit">Confirm</button></div>
+</form>
 </div></div></div>
 </body></html>
 <?php }

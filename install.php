@@ -1,5 +1,11 @@
 <?php
-// One-click installer for XAMPP. Visit: http://localhost/EAVS/install.php then delete this file.
+// One-click installer for XAMPP. Visit: http://localhost/EAVS/install.php
+// Local-only: it resets the admin password, so it must never run on a public host.
+$remote = $_SERVER['REMOTE_ADDR'] ?? '';
+if (!in_array($remote, ['127.0.0.1', '::1'], true)) {
+    http_response_code(404);
+    exit('Not found');
+}
 $host='localhost'; $user='root'; $pass='';
 $mysqli = new mysqli($host,$user,$pass);
 if ($mysqli->connect_error) die('MySQL not running in XAMPP: '.$mysqli->connect_error);
@@ -15,6 +21,12 @@ $mysqli->query("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS status ENUM('pending'
 $mysqli->query("UPDATE rooms SET status='active' WHERE id IN (1,2)");
 $mysqli->query("ALTER TABLE admins ADD COLUMN IF NOT EXISTS role ENUM('owner','staff') NOT NULL DEFAULT 'staff'");
 $mysqli->query("ALTER TABLE admins ADD COLUMN IF NOT EXISTS active TINYINT(1) NOT NULL DEFAULT 1");
+// v0.13 money ledger columns (idempotent; MariaDB only)
+$mysqli->query("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS payment_verified_at DATETIME NULL DEFAULT NULL");
+$mysqli->query("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS hold_expires_at DATETIME NULL DEFAULT NULL");
+$mysqli->query("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS cancel_reason ENUM('guest','homestay','expired') NULL DEFAULT NULL");
+$mysqli->query("ALTER TABLE bookings MODIFY COLUMN payment_method ENUM('Cash','GCash','Maya','Bank') NOT NULL DEFAULT 'Cash'");
+$mysqli->query("UPDATE bookings SET payment_verified_at=created_at WHERE payment_verified_at IS NULL AND amount_paid>0");
 // Ensure admin admin/123 with a FRESH bcrypt hash (fixes placeholder hash in database.sql)
 $hash = password_hash('123', PASSWORD_DEFAULT);
 $st = $mysqli->prepare("INSERT INTO admins (username,password_hash,role,active) VALUES ('admin',?,'owner',1) ON DUPLICATE KEY UPDATE password_hash=VALUES(password_hash), role='owner', active=1");
@@ -23,4 +35,37 @@ $st->bind_param('s',$hash); $st->execute();
 $mysqli->query("INSERT IGNORE INTO rooms (id,room_name,color,capacity,price_per_night,description,image_urls,status) VALUES
 (1,'Room 1 - Brown Unit','Brown',6,3000.00,'Large-capacity brown unit with wooden bunk beds, air conditioning, flat-screen TV, hot/cold water dispenser, private dining setup. Base package includes FREE 1-day scooter rental.','assets/images/room1/537256849_122134520288410695_3908963705729607760_n.jpg','active'),
 (2,'Room 2 - Blue Unit','Blue',6,3000.00,'Large-capacity blue unit with queen bed, air conditioning, flat-screen TV, mini-fridge, hot/cold water dispenser, private wooden dining setup. Package to be updated.','assets/images/room2/538113582_122134519310410695_8735526467688003549_n.jpg','active')");
+// v0.15 editable room content + gallery (idempotent; MariaDB only)
+$mysqli->query("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS bed_type VARCHAR(120) NULL DEFAULT NULL");
+$mysqli->query("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS amenities TEXT NULL DEFAULT NULL");
+$mysqli->query("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS perk_note VARCHAR(160) NULL DEFAULT NULL");
+$mysqli->query("CREATE TABLE IF NOT EXISTS room_images (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  room_id INT NOT NULL,
+  path VARCHAR(255) NOT NULL,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_ri_room (room_id, sort_order),
+  FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+// Default copy for the two seeded units (only fills blanks, never overwrites staff edits)
+$mysqli->query("UPDATE rooms SET bed_type='Wooden bunk beds', amenities='Air conditioning\nFlat-screen TV\nHot/cold water dispenser\nPrivate dining setup\nElectric fan backup', perk_note='Base package includes a FREE 1-day scooter rental.' WHERE id=1 AND (bed_type IS NULL OR bed_type='')");
+$mysqli->query("UPDATE rooms SET bed_type='Queen bed + bunks', amenities='Air conditioning\nFlat-screen TV\nHot/cold water dispenser\nMini-fridge\nPrivate dining setup', perk_note=NULL WHERE id=2 AND (bed_type IS NULL OR bed_type='')");
+// Gallery backfill from the original photo folders (cover first, max 8 each)
+foreach ([1=>'room1', 2=>'room2'] as $rid=>$dir) {
+  $cnt = (int)($mysqli->query("SELECT COUNT(*) c FROM room_images WHERE room_id=$rid")->fetch_assoc()['c'] ?? 0);
+  if ($cnt > 0) continue;
+  $cover = $mysqli->query("SELECT image_urls FROM rooms WHERE id=$rid")->fetch_assoc()['image_urls'] ?? '';
+  $files = glob(__DIR__ . "/assets/images/$dir/*.jpg") ?: [];
+  sort($files, SORT_STRING);
+  $list = [];
+  if ($cover) $list[] = $cover;
+  foreach ($files as $f) {
+    $rel = 'assets/images/' . $dir . '/' . basename($f);
+    if (!in_array($rel, $list, true)) $list[] = $rel;
+  }
+  $list = array_slice($list, 0, 8);
+  $ins = $mysqli->prepare("INSERT INTO room_images (room_id,path,sort_order) VALUES (?,?,?)");
+  foreach ($list as $i => $rel) { $ins->bind_param('isi', $rid, $rel, $i); $ins->execute(); }
+}
 echo "<h2>EAV's Homestay installed OK</h2><p>Admin login: <b>admin</b> / <b>123</b></p><p><a href='index.php'>Go to site</a> | <a href='admin/login.php'>Admin login</a></p>";

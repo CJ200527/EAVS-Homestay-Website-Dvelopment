@@ -1,95 +1,120 @@
-<?php require 'auth.php'; require '../config/db.php'; require '../config/helpers.php'; require 'layout.php';
-// Actions (all confirm-gated in UI via askConfirm)
+<?php require 'auth.php'; require '../config/db.php'; require '../config/helpers.php'; require '../config/money.php'; require 'layout.php';
+$actor = $_SESSION['admin'] ?? 'admin';
+money_expire_stale_holds($conn);
 $msg='';
-if(isset($_GET['action'],$_GET['id'])){
-  $id=(int)$_GET['id']; $a=$_GET['action'];
-  // v0.12: no approval step. Confirmed is created automatically and blocks dates.
-  $allowed=['Declined','Completed','CheckedIn','CheckedOut'];
-  $labels=['Declined'=>'Booking declined — dates released.','Completed'=>'Marked Completed.','CheckedIn'=>'Guest checked in.','CheckedOut'=>'Guest checked out.'];
-  if(in_array($a,$allowed)){
-    // CheckedIn re-validates dates so a stale edit cannot create an overlap.
+
+// Status actions (no money moves here; Declined now goes through the refund modal).
+// POST only, behind the one-step confirm — a GET link could be replayed by a refresh.
+if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['booking_action'],$_POST['id'])){
+  $id=(int)$_POST['id']; $a=$_POST['booking_action'];
+  $allowed=['Completed','CheckedIn','CheckedOut'];
+  $labels=['Completed'=>'Marked Completed.','CheckedIn'=>'Guest checked in.','CheckedOut'=>'Guest checked out.'];
+  if(in_array($a,$allowed,true)){
     if($a==='CheckedIn'){
       $b=$conn->query("SELECT * FROM bookings WHERE id=$id")->fetch_assoc();
       if($b && !is_room_available($conn,$b['room_id'],$b['check_in'],$b['check_out'],$id)) $msg='Cannot check in: dates now overlap another confirmed booking.';
-      else { $conn->query("UPDATE bookings SET booking_status='CheckedIn' WHERE id=$id"); flash($labels[$a]); header('Location: bookings.php'); exit; }
-    } else { $conn->query("UPDATE bookings SET booking_status='".$conn->real_escape_string($a)."' WHERE id=$id"); flash($labels[$a] ?? 'Updated.'); header('Location: bookings.php'); exit; }
-  }
-}
-// Mark Fully Paid: requires the admin to attach proof of the full payment.
-if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['mark_paid'])){
-  $id=(int)$_POST['mark_paid'];
-  $b=$conn->query("SELECT * FROM bookings WHERE id=$id")->fetch_assoc();
-  if(!$b) $msg='Booking not found.';
-  elseif(empty($_FILES['full_proof']['name'])) $msg='Attach a photo of the full payment before marking it paid.';
-  else{
-    $ext=strtolower(pathinfo($_FILES['full_proof']['name'],PATHINFO_EXTENSION));
-    if(!in_array($ext,['jpg','jpeg','png','webp']))$msg='Proof must be jpg/png/webp.';
-    elseif($_FILES['full_proof']['size']>2*1024*1024)$msg='Proof must be under 2MB.';
-    else{
-      $dir=__DIR__.'/../uploads/proofs/'; if(!is_dir($dir))mkdir($dir,0755,true);
-      $fname=time().'_full_'.preg_replace('/[^a-z0-9._-]/i','',basename($_FILES['full_proof']['name']));
-      if(!move_uploaded_file($_FILES['full_proof']['tmp_name'],$dir.$fname))$msg='Failed to save the proof photo.';
-      else{
-        $conn->query("UPDATE bookings SET amount_paid=total_amount, payment_status='Fully Paid', proof_image='".$conn->real_escape_string('uploads/proofs/'.$fname)."' WHERE id=$id");
-        flash('Marked Fully Paid — proof attached.'); header('Location: bookings.php'); exit;
+      else {
+        $conn->query("UPDATE bookings SET booking_status='CheckedIn' WHERE id=$id");
+        money_event($conn,$id,'status',0,null,null,null,'Guest checked in.',$actor);
+        flash($labels[$a]); header('Location: bookings.php'); exit;
       }
+    } else {
+      $conn->query("UPDATE bookings SET booking_status='".$conn->real_escape_string($a)."' WHERE id=$id");
+      money_event($conn,$id,'status',0,null,null,null,$labels[$a],$actor);
+      flash($labels[$a] ?? 'Updated.'); header('Location: bookings.php'); exit;
     }
   }
 }
-// Walk-in booking (same instant-confirm rules, race-guarded like the guest form)
+
+// Staff verifies a payment (the only way amount_paid ever goes up).
+if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['record_payment'])){
+  $id=(int)$_POST['record_payment'];
+  $amount=(float)($_POST['amount']??0);
+  $method=in_array($_POST['method']??'Cash',['Cash','GCash','Maya','Bank'],true)?$_POST['method']:'Cash';
+  $ref=trim($_POST['reference']??'');
+  $note=trim($_POST['note']??'');
+  $b=$conn->query("SELECT * FROM bookings WHERE id=$id")->fetch_assoc();
+  $proof=null;
+  if(!$b) $msg='Booking not found.';
+  else{
+    if(!empty($_FILES['proof']['name'])){
+      $pErr='';
+      $proof=money_store_proof($_FILES['proof'],$pErr,'staff');
+      if($pErr) $msg=$pErr;
+    }
+    if(!$msg && !$proof && empty($b['proof_image']) && in_array($method,['GCash','Maya','Bank'],true)){
+      $msg='Attach the GCash/Maya/Bank proof before verifying this payment.';
+    }
+    if(!$msg){
+      $res=money_record_payment($conn,$id,$amount,$method,$ref,$proof,$note,$actor);
+      if($res['ok']){ flash($res['msg']); header('Location: bookings.php'); exit; }
+      $msg=$res['msg'];
+    }
+  }
+}
+
+// Cancel + refund (every refund is logged with reference + note).
+if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['cancel_booking'])){
+  $id=(int)$_POST['cancel_booking'];
+  $reason=in_array($_POST['cancel_reason']??'guest',['guest','homestay'],true)?$_POST['cancel_reason']:'guest';
+  $method=in_array($_POST['refund_method']??'Cash',['Cash','GCash','Maya','Bank'],true)?$_POST['refund_method']:'Cash';
+  $ref=trim($_POST['refund_reference']??'');
+  $note=trim($_POST['cancel_note']??'');
+  $b=$conn->query("SELECT * FROM bookings WHERE id=$id")->fetch_assoc();
+  if(!$b) $msg='Booking not found.';
+  else{
+    $preview = $reason==='homestay' ? (float)$b['amount_paid'] : refundable_on_cancel($b['total_amount'],$b['amount_paid']);
+    if($preview>0 && !admin_password_ok($conn,(string)($_POST['admin_password']??''))) $msg='Wrong password — the booking was not cancelled.';
+    elseif($preview>0 && $note==='') $msg='Add a short note explaining the refund.';
+    elseif($preview>0 && in_array($method,['GCash','Maya','Bank'],true) && $ref==='') $msg='Enter the refund reference number for digital refunds.';
+    else{
+      $res=money_cancel_booking($conn,$id,$reason,$method,$ref,$note,$actor);
+      if($res['ok']){ flash($res['msg']); header('Location: bookings.php'); exit; }
+      $msg=$res['msg'];
+    }
+  }
+}
+
+// Walk-in booking: created, then the payment is verified in the same request.
 if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['new_booking'])){
-  $room_id=(int)$_POST['room_id']; $name=trim($_POST['guest_name']); $phone=trim($_POST['phone']);
-  $g=(int)$_POST['num_guests']; $ci=$_POST['check_in']; $co=$_POST['check_out'];
-  $ptype=in_array($_POST['payment_type']??'Advance',['Advance','Full'])?$_POST['payment_type']:'Advance';
-  $pm=in_array($_POST['payment_method']??'Cash',['Cash','GCash','Maya'])?$_POST['payment_method']:'Cash';
+  $room_id=(int)$_POST['room_id']; $name=trim($_POST['guest_name']??''); $phone=trim($_POST['phone']??'');
+  $g=(int)($_POST['num_guests']??2); $ci=$_POST['check_in']??''; $co=$_POST['check_out']??'';
+  $ptype=in_array($_POST['payment_type']??'Advance',['Advance','Full'],true)?$_POST['payment_type']:'Advance';
+  $pm=in_array($_POST['payment_method']??'Cash',['Cash','GCash','Maya','Bank'],true)?$_POST['payment_method']:'Cash';
   $rm=$conn->query("SELECT * FROM rooms WHERE id=$room_id")->fetch_assoc();
+  $proof=null; $pErr='';
+  if(!empty($_FILES['walkin_proof']['name'])) $proof=money_store_proof($_FILES['walkin_proof'],$pErr,'walkin');
   if(strlen($name)<2)$msg='Enter guest name.';
   elseif(strlen($phone)<7)$msg='Enter valid phone.';
   elseif($ci>=$co)$msg='Check-out must be after check-in.';
   elseif(!$rm||($rm['status']??'active')!=='active')$msg='Room is not active.';
+  elseif(!$proof)$msg=$pErr ?: 'Attach a photo of the payment as evidence.';
   else {
     $total=nights_between($ci,$co)*(float)$rm['price_per_night'];
-    $fee=RESERVATION_FEE;   // bind_param needs a variable, not a constant
-    $amountPaid = ($ptype==='Advance') ? min($fee,$total) : $total;
-    $payStatus = ($amountPaid<=0) ? 'Unpaid' : (($amountPaid+0.005 >= $total) ? 'Fully Paid' : 'Part Paid');
-    // Proof of payment is required for every method, cash included -- the guest
-    // may already be at the homestay, so the owner records it on their behalf.
-    $proof=null;
-    if(empty($_FILES['walkin_proof']['name']))$msg='Attach a photo of the payment as evidence.';
-    else{
-      $ext=strtolower(pathinfo($_FILES['walkin_proof']['name'],PATHINFO_EXTENSION));
-      if(!in_array($ext,['jpg','jpeg','png','webp']))$msg='Proof must be jpg/png/webp.';
-      elseif($_FILES['walkin_proof']['size']>2*1024*1024)$msg='Proof must be under 2MB.';
-      else{
-        $dir=__DIR__.'/../uploads/proofs/'; if(!is_dir($dir))mkdir($dir,0755,true);
-        $fname=time().'_walkin_'.preg_replace('/[^a-z0-9._-]/i','',basename($_FILES['walkin_proof']['name']));
-        if(!move_uploaded_file($_FILES['walkin_proof']['tmp_name'],$dir.$fname))$msg='Failed to save the proof photo.';
-        else $proof='uploads/proofs/'.$fname;
-      }
-    }
-    if($msg){
-      // proof/validation already failed - nothing to insert
+    $fee=RESERVATION_FEE;
+    $payNow=($ptype==='Advance')?min($fee,$total):$total;
+    $conn->begin_transaction();
+    $lock=$conn->prepare('SELECT id FROM rooms WHERE id=? FOR UPDATE'); $lock->bind_param('i',$room_id);
+    $lock->execute(); $lock->get_result()->fetch_assoc();
+    if(!is_room_available($conn,$room_id,$ci,$co)){
+      $conn->rollback(); $msg='Those dates are already booked for that room.';
     } else {
-      // Serialised check-then-insert, same as the guest form (see v0.12 notes).
-      $conn->begin_transaction();
-      $lock=$conn->prepare('SELECT id FROM rooms WHERE id=? FOR UPDATE'); $lock->bind_param('i',$room_id);
-      $lock->execute(); $lock->get_result()->fetch_assoc();
-      if(!is_room_available($conn,$room_id,$ci,$co)){
-        $conn->rollback(); $msg='Those dates are already booked for that room.';
-      } else {
-        // i s s i s s d d d s s s s
-        $st=$conn->prepare("INSERT INTO bookings (room_id,guest_name,phone,num_guests,check_in,check_out,total_amount,reservation_fee,amount_paid,payment_type,payment_method,payment_status,proof_image,booking_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'Confirmed')");
-        $st->bind_param('ississdddssss',$room_id,$name,$phone,$g,$ci,$co,$total,$fee,$amountPaid,$ptype,$pm,$payStatus,$proof);
-        $st->execute(); $conn->commit();
-        flash('Walk-in booking created (Confirmed).'); header('Location: bookings.php'); exit;
-      }
+      $st=$conn->prepare("INSERT INTO bookings (room_id,guest_name,phone,num_guests,check_in,check_out,total_amount,reservation_fee,amount_paid,payment_type,payment_method,payment_status,proof_image,booking_status,hold_expires_at) VALUES (?,?,?,?,?,?,?,?,0,?,?,'Unpaid',?,'Confirmed',NULL)");
+      $st->bind_param('ississddsss',$room_id,$name,$phone,$g,$ci,$co,$total,$fee,$ptype,$pm,$proof);
+      $st->execute(); $bid=$st->insert_id;
+      money_event($conn,$bid,'created',0,$pm,null,$proof,'Walk-in booking created at the front desk.','staff');
+      $conn->commit();
+      $res=money_record_payment($conn,$bid,$payNow,$pm,null,$proof,'Walk-in payment received and verified.',$actor);
+      flash($res['ok'] ? 'Walk-in booking created and payment verified.' : 'Walk-in booking created, but the payment could not be recorded: '.$res['msg'], $res['ok']?'success':'error');
+      header('Location: bookings.php'); exit;
     }
   }
 }
-// Edit: dates + guests + pay (overlap re-checked)
+
+// Edit dates/guests only. Money changes go through Record payment.
 if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['edit_id'])){
-  $id=(int)$_POST['edit_id']; $ci=$_POST['check_in']; $co=$_POST['check_out']; $g=(int)$_POST['num_guests'];
-  $ps=$_POST['payment_status']; $pt=$_POST['payment_type'];
+  $id=(int)$_POST['edit_id']; $ci=$_POST['check_in']??''; $co=$_POST['check_out']??''; $g=(int)($_POST['num_guests']??1);
+  $pt=in_array($_POST['payment_type']??'Advance',['Advance','Full'],true)?$_POST['payment_type']:'Advance';
   $b=$conn->query("SELECT * FROM bookings WHERE id=$id")->fetch_assoc();
   if(!$b) $msg='Booking not found.';
   elseif($ci>=$co) $msg='Check-out must be after check-in.';
@@ -98,66 +123,69 @@ if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['edit_id'])){
     $nights=nights_between($ci,$co);
     $room=$conn->query("SELECT price_per_night FROM rooms WHERE id=".(int)$b['room_id'])->fetch_assoc();
     $total=$nights*(float)$room['price_per_night'];
-    // amount_paid stays authoritative; only Fully Paid clears it to the total.
-    $amountPaid = ($ps==='Fully Paid') ? $total : (float)$b['amount_paid'];
-    if($ps==='Unpaid') $amountPaid=0.0;
-    $st=$conn->prepare("UPDATE bookings SET check_in=?,check_out=?,num_guests=?,payment_status=?,payment_type=?,total_amount=?,amount_paid=? WHERE id=?");
-    $st->bind_param('ssissddi',$ci,$co,$g,$ps,$pt,$total,$amountPaid,$id); $st->execute();
+    $newStatus=money_status($b['amount_paid'],$total);
+    $st=$conn->prepare("UPDATE bookings SET check_in=?,check_out=?,num_guests=?,payment_type=?,total_amount=?,payment_status=? WHERE id=?");
+    $st->bind_param('ssisdsi',$ci,$co,$g,$pt,$total,$newStatus,$id);
+    $st->execute();
+    money_event($conn,$id,'status',0,null,null,null,'Booking edited: '.$ci.' → '.$co.', '.$g.' guest(s), total '.peso($total).'.',$actor);
     flash('Booking updated.'); header('Location: bookings.php'); exit;
   }
 }
+
 // Search + filter (prepared, no warnings)
 $q=trim($_GET['q']??''); $f=$_GET['filter']??'all'; $rm=(int)($_GET['room']??0);
-$allowed_f=['all','Confirmed','Declined','Completed','CheckedIn','CheckedOut'];
-if(!in_array($f,$allowed_f)) $f='all';
+$allowed_f=['all','verify','Confirmed','Declined','Completed','CheckedIn','CheckedOut'];
+if(!in_array($f,$allowed_f,true)) $f='all';
 $where=["1"]; $types=''; $params=[];
-if($f!=='all'){$where[]="b.booking_status=?";$types.='s';$params[]=$f;}
+if($f==='verify'){$where[]="b.booking_status='Confirmed' AND b.payment_verified_at IS NULL";}
+elseif($f!=='all'){$where[]="b.booking_status=?";$types.='s';$params[]=$f;}
 if($rm>0){$where[]="b.room_id=?";$types.='i';$params[]=$rm;}
 if($q!==''){$where[]="(b.guest_name LIKE ? OR b.phone LIKE ?)";$types.='ss';$like="%$q%";$params[]=$like;$params[]=$like;}
-$sql="SELECT b.*,r.room_name FROM bookings b JOIN rooms r ON r.id=b.room_id WHERE ".implode(' AND ',$where)." ORDER BY b.check_in DESC";
+$sql="SELECT b.*,r.room_name FROM bookings b JOIN rooms r ON r.id=b.room_id WHERE ".implode(' AND ',$where)." ORDER BY b.created_at DESC, b.id DESC";
 $st=$conn->prepare($sql); if($types){$st->bind_param($types,...$params);} $st->execute();
 $rows=$st->get_result()->fetch_all(MYSQLI_ASSOC);
 $rooms=$conn->query("SELECT id,room_name FROM rooms ORDER BY id")->fetch_all(MYSQLI_ASSOC);
 $activeRooms=$conn->query("SELECT id,room_name FROM rooms WHERE status='active' ORDER BY id")->fetch_all(MYSQLI_ASSOC);
 admin_shell_open('Booking','book',false,true,'ocean');
 admin_strip('Booking','Manage reservations', '');
-// Booking KPIs (global pipeline — ignore search/filter, they describe all reservations)
+
+// KPIs (global pipeline — ignore search/filter)
 $kToday=date('Y-m-d');
-// "Needs review" is gone with the approval step -> Arriving Today is the useful signal now.
 $kArriving=(int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE booking_status='Confirmed' AND check_in='$kToday'")->fetch_assoc()['c'];
 $kConfirmed=(int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE booking_status='Confirmed'")->fetch_assoc()['c'];
 $kIn=(int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE booking_status IN ('Confirmed','CheckedIn') AND check_in='$kToday'")->fetch_assoc()['c'];
 $kOut=(int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE booking_status IN ('Confirmed','CheckedIn') AND check_out='$kToday'")->fetch_assoc()['c'];
 $kMove=$kIn+$kOut;
-// Outstanding = balance still owed (total - amount_paid) on anything not yet Fully Paid.
 $kUnpaid=$conn->query("SELECT COUNT(*) c, COALESCE(SUM(total_amount-amount_paid),0) s FROM bookings WHERE payment_status<>'Fully Paid' AND booking_status<>'Declined'")->fetch_assoc();
 $kUnpaidN=(int)$kUnpaid['c']; $kUnpaidS=(float)$kUnpaid['s'];
+$kVerify=(int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE booking_status='Confirmed' AND payment_verified_at IS NULL")->fetch_assoc()['c'];
 $kPaidN=(int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE payment_status='Fully Paid'")->fetch_assoc()['c'];
 $kTot=(int)$conn->query("SELECT COUNT(*) c FROM bookings")->fetch_assoc()['c'];
 $kBySt=$conn->query("SELECT booking_status s,COUNT(*) c FROM bookings GROUP BY booking_status")->fetch_all(MYSQLI_ASSOC);
 $kStParts=[]; foreach($kBySt as $r)$kStParts[]=(int)$r['c'].' '.$r['s'];
 ?>
 <div class="row g-3 mb-3">
-  <div class="col-6 col-xl-3"><div class="kpi-dash glass has-link">
-    <div class="top"><span class="kpi-ic"><svg class="act-icon"><use href="#k-inbox"/></svg></span><span class="delta delta-live">● today</span></div>
-    <div class="lbl">Arriving Today</div><div class="big"><?php echo $kArriving; ?></div>
-    <div class="kpi-sub"><span class="sub"><?php echo $kConfirmed; ?> confirmed &amp; upcoming</span><span class="kpi-more">View →</span></div>
+  <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
+    <div class="kpi-main"><span class="kpi-badge tone-cyan"><svg class="kpi-icon"><use href="#k-inbox"/></svg></span>
+      <div class="kpi-text"><div class="kpi-title">Arriving Today</div><div class="kpi-value"><?php echo $kArriving; ?></div></div></div>
+    <div class="kpi-foot"><?php echo $kConfirmed; ?> confirmed &amp; upcoming<span class="kpi-go">View →</span></div>
     <a class="stretched-link" href="bookings.php?filter=Confirmed" aria-label="View confirmed bookings"></a>
   </div></div>
-  <div class="col-6 col-xl-3"><div class="kpi-dash glass">
-    <div class="top"><span class="kpi-ic"><svg class="act-icon"><use href="#i-bell"/></svg></span><span class="delta delta-live">● today</span></div>
-    <div class="lbl">Today's Movements</div><div class="big"><?php echo $kMove; ?></div>
-    <div class="kpi-sub"><span class="sub"><?php echo $kIn; ?> arrivals · <?php echo $kOut; ?> departures</span></div>
+  <div class="col-6 col-xl-3"><div class="kpi-card glass">
+    <div class="kpi-main"><span class="kpi-badge tone-green"><svg class="kpi-icon"><use href="#i-bell"/></svg></span>
+      <div class="kpi-text"><div class="kpi-title">Today's Movements</div><div class="kpi-value"><?php echo $kMove; ?></div></div></div>
+    <div class="kpi-foot"><?php echo $kIn; ?> arrivals · <?php echo $kOut; ?> departures</div>
   </div></div>
-  <div class="col-6 col-xl-3"><div class="kpi-dash glass">
-    <div class="top"><span class="kpi-ic"><svg class="act-icon"><use href="#k-peso"/></svg></span><span class="delta delta-abs">₱<?php echo number_format($kUnpaidS); ?> outstanding</span></div>
-    <div class="lbl">Awaiting Payment</div><div class="big"><?php echo $kUnpaidN; ?></div>
-    <div class="kpi-sub"><span class="sub">balance due · <?php echo $kPaidN; ?> fully paid</span></div>
+  <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
+    <div class="kpi-main"><span class="kpi-badge tone-wood"><svg class="kpi-icon"><use href="#k-peso"/></svg></span>
+      <div class="kpi-text"><div class="kpi-title">Money to Collect</div><div class="kpi-value kpi-value-money"><?php echo peso($kUnpaidS); ?></div></div></div>
+    <div class="kpi-foot"><?php echo $kUnpaidN; ?> booking<?php echo $kUnpaidN===1?'':'s'; ?> · <?php echo $kVerify; ?> awaiting verification · <?php echo $kPaidN; ?> fully paid<?php if($kVerify): ?><span class="kpi-go">Verify →</span><?php endif; ?></div>
+    <?php if($kVerify): ?><a class="stretched-link" href="bookings.php?filter=verify" aria-label="Verify payments"></a><?php endif; ?>
   </div></div>
-  <div class="col-6 col-xl-3"><div class="kpi-dash glass has-link">
-    <div class="top"><span class="kpi-ic"><svg class="act-icon"><use href="#i-book"/></svg></span><span class="delta delta-abs">all time</span></div>
-    <div class="lbl">Total Bookings</div><div class="big"><?php echo $kTot; ?></div>
-    <div class="kpi-sub"><span class="sub"><?php echo esc(implode(' · ',$kStParts)); ?></span><span class="kpi-more">View all →</span></div>
+  <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
+    <div class="kpi-main"><span class="kpi-badge"><svg class="kpi-icon"><use href="#i-book"/></svg></span>
+      <div class="kpi-text"><div class="kpi-title">Total Bookings</div><div class="kpi-value"><?php echo $kTot; ?></div></div></div>
+    <div class="kpi-foot"><?php echo esc(implode(' · ',$kStParts)); ?><span class="kpi-go">View all →</span></div>
     <a class="stretched-link" href="bookings.php" aria-label="View all bookings"></a>
   </div></div>
 </div>
@@ -175,7 +203,9 @@ $kStParts=[]; foreach($kBySt as $r)$kStParts[]=(int)$r['c'].' '.$r['s'];
     <div class="filter-panel"><form method="get" class="row g-2">
       <input type="hidden" name="q" value="<?php echo esc($q); ?>">
       <div class="col-12"><label class="form-label">Status</label><select name="filter" class="form-select">
-        <?php foreach(['all','Confirmed','CheckedIn','CheckedOut','Completed','Declined'] as $o): ?><option value="<?php echo $o; ?>" <?php echo $f===$o?'selected':''; ?>><?php echo $o; ?></option><?php endforeach; ?>
+        <?php foreach(['all'=>'All','verify'=>'Awaiting verification','Confirmed'=>'Confirmed','CheckedIn'=>'Checked in','CheckedOut'=>'Checked out','Completed'=>'Completed','Declined'=>'Declined'] as $v=>$lbl): ?>
+        <option value="<?php echo $v; ?>" <?php echo $f===$v?'selected':''; ?>><?php echo $lbl; ?></option>
+        <?php endforeach; ?>
       </select></div>
       <div class="col-12"><label class="form-label">Room</label><select name="room" class="form-select"><option value="0">All rooms</option>
         <?php foreach($rooms as $r): ?><option value="<?php echo $r['id']; ?>" <?php echo $rm==$r['id']?'selected':''; ?>><?php echo esc($r['room_name']); ?></option><?php endforeach; ?>
@@ -187,7 +217,8 @@ $kStParts=[]; foreach($kBySt as $r)$kStParts[]=(int)$r['c'].' '.$r['s'];
   <button class="btn btn-ocean" data-bs-toggle="modal" data-bs-target="#newBook"><svg class="nav-ic"><use href="#i-plus"/></svg> New booking</button>
   </div>
 </div></div>
-<!-- Walk-in booking modal (same validation + overlap as guest form) -->
+
+<!-- Walk-in booking: money is received at the desk, so it is verified immediately. -->
 <div class="modal fade" id="newBook" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
 <div class="modal-header"><h5 class="modal-title serif">New walk-in booking</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
 <form method="post" enctype="multipart/form-data"><div class="modal-body row g-2">
@@ -199,62 +230,141 @@ $kStParts=[]; foreach($kBySt as $r)$kStParts[]=(int)$r['c'].' '.$r['s'];
 <div class="col-md-4"><label class="form-label">Phone</label><input name="phone" class="form-control" required></div>
 <div class="col-md-4"><label class="form-label">Guests</label><input type="number" name="num_guests" class="form-control" min="1" max="12" value="2" required></div>
 <div class="col-md-4"><label class="form-label">Payment</label><select name="payment_type" class="form-select"><option>Advance</option><option>Full</option></select></div>
-<div class="col-md-4"><label class="form-label">Method</label><select name="payment_method" class="form-select"><option>Cash</option><option>GCash</option><option>Maya</option></select></div>
+<div class="col-md-4"><label class="form-label">Method</label><select name="payment_method" class="form-select"><option>Cash</option><option>GCash</option><option>Maya</option><option>Bank</option></select></div>
 <div class="col-md-12"><label class="form-label">Payment proof <span class="text-danger">*</span></label><input type="file" name="walkin_proof" accept="image/*" class="form-control" required>
-  <small class="text-muted">Required for every method, cash included — use this when the guest is already at the homestay. jpg/png/webp, under 2MB.</small></div>
-</div><div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button class="btn btn-ocean">Create (Confirmed)</button></div></form>
+  <small class="text-muted">Money is handed over at the desk, so the proof is required for every method. jpg/png/webp, up to 50MB.</small></div>
+</div><div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button class="btn btn-ocean">Create &amp; verify payment</button></div></form>
 </div></div></div>
-<div class="ad-card glass book-table"><div class="table-responsive"><table class="table table-sm align-middle book-table">
-<thead><tr><th>#</th><th>Guest</th><th>Room / Dates</th><th>Total / Pay</th><th>Proof</th><th>Status</th><th>Actions</th></tr></thead>
+
+<div class="ad-card glass book-table bookings-grid"><div class="table-responsive"><table class="table table-sm align-middle book-table">
+<thead><tr><th class="c-client">Client Number</th><th class="c-guest">Guest</th><th>Room</th><th>Dates / Duration</th><th>Pay</th><th>Total</th><th>Proof</th><th>Status</th><th>Actions</th></tr></thead>
 <tbody>
-<?php if(!$rows): ?><tr><td colspan="7" class="text-muted">No bookings match.</td></tr><?php endif; ?>
-<?php foreach($rows as $b): $gi=strtoupper(substr($b['guest_name'],0,1)); $nn=nights_between($b['check_in'],$b['check_out']); ?>
+<?php if(!$rows): ?><tr><td colspan="9" class="text-muted">No bookings match.</td></tr><?php endif; ?>
+<?php foreach($rows as $b): $nn=nights_between($b['check_in'],$b['check_out']);
+  $balance=money_balance($b); $verified=money_is_verified($b); $holdTxt=money_hold_text($b);
+  $clientNo='Client-'.str_pad((string)$b['id'],3,'0',STR_PAD_LEFT);
+  $payCls=$b['payment_status']==='Fully Paid'?'ok':($b['payment_status']==='Part Paid'?'part':'unpaid'); ?>
 <tr>
-<td class="text-muted">#<?php echo $b['id']; ?><br><small><?php echo esc(substr($b['created_at'],0,10)); ?></small></td>
-<td><span class="guest-cell"><span class="guest-av"><?php echo esc($gi); ?></span><span><b><?php echo esc($b['guest_name']); ?></b><small><?php echo esc($b['phone']); ?><br><?php echo (int)$b['num_guests']; ?> guests</small></span></span></td>
-<td><?php echo esc($b['room_name']); ?><br><small><?php echo esc($b['check_in']); ?> → <?php echo esc($b['check_out']); ?></small><br><span class="nights-chip"><?php echo $nn; ?> night<?php echo $nn===1?'':'s'; ?></span></td>
-<td><b><?php echo peso($b['total_amount']); ?></b><br><small>paid <?php echo peso($b['amount_paid']); ?> of <?php echo peso($b['total_amount']); ?></small><br><small><?php echo esc($b['payment_type']); ?> via <?php echo esc($b['payment_method']); ?></small><br><?php echo status_badge($b['payment_status']); ?></td>
-<td><?php if($b['proof_image']): ?><a href="../<?php echo esc($b['proof_image']); ?>" target="_blank" class="proof-thumb"><img src="../<?php echo esc($b['proof_image']); ?>" alt="proof"></a><?php else: ?><small class="text-muted">Cash / none</small><?php endif; ?></td>
-<td><?php echo status_badge($b['booking_status']); ?></td>
+<td class="c-client"><b class="client-no"><?php echo $clientNo; ?></b></td>
+<td class="c-guest">
+  <b><?php echo esc($b['guest_name']); ?></b>
+  <div class="pay-mini <?php echo $payCls; ?>"><?php echo esc($b['payment_status']); ?> | <?php echo esc($b['payment_method']); ?></div>
+  <small class="text-muted"><?php echo esc($b['phone']); ?></small>
+</td>
+<td><?php echo esc($b['room_name']); ?></td>
+<td><span class="daterange"><?php echo date('M j, Y',strtotime($b['check_in'])); ?> - <?php echo date('M j, Y',strtotime($b['check_out'])); ?></span><br><span class="nights-chip"><?php echo $nn; ?> | Night<?php echo $nn===1?'':'s'; ?></span></td>
+<td><?php echo esc($b['payment_type']); ?></td>
+<td><b><?php echo peso($b['total_amount']); ?></b><?php if($balance>0): ?><br><small class="text-muted">Balance <?php echo peso($balance); ?></small><?php endif; ?></td>
+<td><?php if($b['proof_image']): ?><a href="../<?php echo esc($b['proof_image']); ?>" target="_blank" class="proof-thumb"><img src="../<?php echo esc($b['proof_image']); ?>" alt="proof" loading="lazy" decoding="async"></a><?php else: ?><small class="text-muted">No proof yet</small><?php endif; ?></td>
+<td><?php echo status_badge($b['booking_status']); ?>
+  <?php if(!$verified && $b['booking_status']==='Confirmed'): ?><br><?php echo status_badge('Awaiting verification'); ?>
+    <?php if($holdTxt): ?><br><small class="text-muted"><?php echo esc($holdTxt); ?></small><?php endif; ?>
+  <?php endif; ?>
+  <?php if($b['cancel_reason']): ?><br><small class="text-muted"><?php echo esc(ucfirst($b['cancel_reason'])); ?> cancel</small><?php endif; ?>
+</td>
 <td>
 <div class="act-row nowrap">
-<button class="btn-act a-view" title="View details" data-bs-toggle="modal" data-bs-target="#v<?php echo $b['id']; ?>"><svg class="act-icon"><use href="#a-view"/></svg></button>
-<button class="btn-act a-edit" title="Edit dates / guests / pay" data-bs-toggle="modal" data-bs-target="#e<?php echo $b['id']; ?>"><svg class="act-icon"><use href="#a-edit"/></svg></button>
-<?php if($b['payment_status']!=='Fully Paid'): ?>
-<button class="btn-act a-ok" title="Mark fully paid (attach proof)" data-bs-toggle="modal" data-bs-target="#p<?php echo $b['id']; ?>"><svg class="act-icon"><use href="#a-check"/></svg></button>
+<button class="btn-act a-view" data-tip="See details and payment history" data-bs-toggle="modal" data-bs-target="#v<?php echo $b['id']; ?>"><svg class="act-icon"><use href="#a-view"/></svg></button>
+<?php if($b['booking_status']!=='Declined'): ?>
+<button class="btn-act a-edit" data-tip="Edit dates and guests" data-bs-toggle="modal" data-bs-target="#e<?php echo $b['id']; ?>"><svg class="act-icon"><use href="#a-edit"/></svg></button>
 <?php endif; ?>
-<div class="dropdown">
-<button class="btn-act a-dark" title="More actions" data-bs-toggle="dropdown" aria-expanded="false">⋯</button>
-<ul class="dropdown-menu dropdown-menu-end">
-<li><a class="dropdown-item" onclick="return askConfirm('Check-in booking #<?php echo $b['id']; ?>?','?action=CheckedIn&id=<?php echo $b['id']; ?>')">Check-in</a></li>
-<li><a class="dropdown-item" onclick="return askConfirm('Check-out booking #<?php echo $b['id']; ?>?','?action=CheckedOut&id=<?php echo $b['id']; ?>')">Check-out</a></li>
-<li><a class="dropdown-item" onclick="return askConfirm('Mark booking #<?php echo $b['id']; ?> Completed?','?action=Completed&id=<?php echo $b['id']; ?>')">Complete</a></li>
-<li><a class="dropdown-item text-danger" onclick="return askConfirm('Decline booking #<?php echo $b['id']; ?>? This releases the dates so the room can be rebooked.','?action=Declined&id=<?php echo $b['id']; ?>')">Decline</a></li>
-</ul>
+<?php if($b['booking_status']!=='Declined' && $balance>0): ?>
+<button class="btn-act a-ok" data-tip="Record or verify payment" data-bs-toggle="modal" data-bs-target="#pay<?php echo $b['id']; ?>"><svg class="act-icon"><use href="#a-check"/></svg></button>
+<?php endif; ?>
+<?php if($b['booking_status']==='Confirmed'): ?>
+<form method="post" class="act-form" data-guard="1" data-guard-title="Check in guest" data-guard-msg="Check in <?php echo esc($b['guest_name']); ?> (<?php echo $clientNo; ?>)?">
+<input type="hidden" name="booking_action" value="CheckedIn"><input type="hidden" name="id" value="<?php echo $b['id']; ?>">
+<button type="submit" class="btn-act a-in" data-tip="Check in — guest has arrived"><svg class="act-icon"><use href="#a-in"/></svg></button>
+</form>
+<?php endif; ?>
+<?php if($b['booking_status']==='CheckedIn'): ?>
+<form method="post" class="act-form" data-guard="1" data-guard-title="Check out guest" data-guard-msg="Check out <?php echo esc($b['guest_name']); ?> (<?php echo $clientNo; ?>)? The room becomes available again.">
+<input type="hidden" name="booking_action" value="CheckedOut"><input type="hidden" name="id" value="<?php echo $b['id']; ?>">
+<button type="submit" class="btn-act a-out2" data-tip="Check out — guest is leaving"><svg class="act-icon"><use href="#a-out2"/></svg></button>
+</form>
+<form method="post" class="act-form" data-guard="1" data-guard-title="Complete booking" data-guard-msg="Mark <?php echo $clientNo; ?> as Completed? Use this after the stay is fully settled.">
+<input type="hidden" name="booking_action" value="Completed"><input type="hidden" name="id" value="<?php echo $b['id']; ?>">
+<button type="submit" class="btn-act a-flag" data-tip="Mark stay completed"><svg class="act-icon"><use href="#a-flag"/></svg></button>
+</form>
+<?php endif; ?>
+<?php if($b['booking_status']!=='Declined' && $b['booking_status']!=='Completed'): ?>
+<button type="button" class="btn-act a-refund" data-tip="Cancel booking and refund" data-bs-toggle="modal" data-bs-target="#cx<?php echo $b['id']; ?>"><svg class="act-icon"><use href="#a-undo"/></svg></button>
+<?php endif; ?>
 </div>
-</div>
-<!-- Mark fully paid: proof upload is mandatory -->
-<div class="modal fade" id="p<?php echo $b['id']; ?>" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
-<div class="modal-header"><h5 class="modal-title serif">Mark #<?php echo $b['id']; ?> fully paid</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+
+<?php if($b['booking_status']!=='Declined' && $balance>0): ?>
+<!-- Record / verify payment -->
+<div class="modal fade" id="pay<?php echo $b['id']; ?>" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+<div class="modal-header"><h5 class="modal-title serif"><?php echo $verified?'Record payment':'Verify payment'; ?> — #<?php echo $b['id']; ?></h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
 <form method="post" enctype="multipart/form-data"><div class="modal-body">
-<input type="hidden" name="mark_paid" value="<?php echo $b['id']; ?>">
-<p class="small text-muted">Balance to collect: <b><?php echo peso($b['total_amount']-$b['amount_paid']); ?></b> (total <?php echo peso($b['total_amount']); ?> · already paid <?php echo peso($b['amount_paid']); ?>)</p>
-<label class="form-label">Photo of full payment <span class="text-danger">*</span></label>
-<input type="file" name="full_proof" accept="image/*" class="form-control" required>
-<small class="text-muted">jpg/png/webp, under 2MB. This replaces the current proof.</small>
-</div><div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button class="btn btn-ocean">Confirm fully paid</button></div></form>
+<input type="hidden" name="record_payment" value="<?php echo $b['id']; ?>">
+<p class="small text-muted"><?php echo esc($b['guest_name']); ?> · balance <b><?php echo peso($balance); ?></b> of <?php echo peso($b['total_amount']); ?>.
+<?php if(!$verified && !empty($b['hold_expires_at'])): ?><br>Dates are held until <b><?php echo date('M j, g:i A',strtotime($b['hold_expires_at'])); ?></b>.<?php endif; ?></p>
+<div class="row g-2">
+<div class="col-md-6"><label class="form-label">Amount received</label><input type="number" name="amount" step="0.01" min="1" max="<?php echo $balance; ?>" value="<?php echo $balance; ?>" class="form-control" required></div>
+<div class="col-md-6"><label class="form-label">Method</label><select name="method" class="form-select"><?php foreach(['Cash','GCash','Maya','Bank'] as $m): ?><option <?php echo $b['payment_method']===$m?'selected':''; ?>><?php echo $m; ?></option><?php endforeach; ?></select></div>
+<div class="col-md-6"><label class="form-label">Reference no. <small class="text-muted">(optional for cash)</small></label><input name="reference" class="form-control" maxlength="100"></div>
+<div class="col-md-6"><label class="form-label">Proof <small class="text-muted">(digital requires one)</small></label><input type="file" name="proof" accept="image/*" class="form-control"></div>
+<div class="col-12"><label class="form-label">Note</label><input name="note" class="form-control" maxlength="200" placeholder="e.g. Reservation fee received"></div>
+</div>
+<div class="alert alert-info small mt-2 mb-0">A payment is only counted after staff record it here. This writes a permanent entry to the booking history.</div>
+</div><div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button class="btn btn-ocean">Record payment</button></div></form>
 </div></div></div>
-<!-- View modal -->
-<div class="modal fade" id="v<?php echo $b['id']; ?>" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+<?php endif; ?>
+
+<?php if($b['booking_status']!=='Declined'): ?>
+<!-- Cancel & refund -->
+<div class="modal fade" id="cx<?php echo $b['id']; ?>" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+<div class="modal-header"><h5 class="modal-title serif">Cancel #<?php echo $b['id']; ?></h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+<form method="post"><div class="modal-body">
+<input type="hidden" name="cancel_booking" value="<?php echo $b['id']; ?>">
+<div class="alert alert-warning small mb-3">Paid so far <b><?php echo peso($b['amount_paid']); ?></b>. A guest cancellation keeps the ₱<?php echo number_format(RESERVATION_FEE,0); ?> reservation fee; a homestay cancellation refunds everything paid.</div>
+<label class="form-label">Who cancelled?</label>
+<div class="form-check"><input class="form-check-input" type="radio" name="cancel_reason" value="guest" id="crg<?php echo $b['id']; ?>" checked><label class="form-check-label" for="crg<?php echo $b['id']; ?>">Guest requested cancellation — refund <b><?php echo peso(refundable_on_cancel($b['total_amount'],$b['amount_paid'])); ?></b> (fee retained)</label></div>
+<div class="form-check mb-2"><input class="form-check-input" type="radio" name="cancel_reason" value="homestay" id="crh<?php echo $b['id']; ?>"><label class="form-check-label" for="crh<?php echo $b['id']; ?>">Homestay cancelled — refund <b><?php echo peso($b['amount_paid']); ?></b> (full)</label></div>
+<?php if(!is_owner()): ?><div class="alert alert-secondary small">Only the owner can issue a refund. If this cancellation needs money returned, ask the owner to sign in.</div><?php endif; ?>
+<div class="row g-2">
+<div class="col-md-6"><label class="form-label">Refund method</label><select name="refund_method" class="form-select"><?php foreach(['Cash','GCash','Maya','Bank'] as $m): ?><option <?php echo $b['payment_method']===$m?'selected':''; ?>><?php echo $m; ?></option><?php endforeach; ?></select></div>
+<div class="col-md-6"><label class="form-label">Refund reference</label><input name="refund_reference" class="form-control" maxlength="100" placeholder="Required for GCash/Maya/Bank"></div>
+<div class="col-12"><label class="form-label">Note <span class="text-danger">*</span></label><input name="cancel_note" class="form-control" maxlength="200" required placeholder="Why is it being cancelled / refunded?"></div>
+<?php if((float)$b['amount_paid']>0): ?>
+<div class="col-12"><label class="form-label">Admin password <small class="text-muted">(required when a refund is issued)</small></label><input type="password" name="admin_password" class="form-control" autocomplete="current-password" placeholder="Password of the signed-in account"></div>
+<?php endif; ?>
+</div>
+<div class="small text-muted mt-2">The refund and the cancellation are both written into the booking history. The dates are released immediately.</div>
+</div><div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Keep booking</button><button class="btn btn-danger">Cancel booking</button></div></form>
+</div></div></div>
+<?php endif; ?>
+
+<!-- View + history -->
+<div class="modal fade" id="v<?php echo $b['id']; ?>" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable"><div class="modal-content">
 <div class="modal-header"><h5 class="modal-title serif">Booking #<?php echo $b['id']; ?></h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
 <div class="modal-body"><p><b><?php echo esc($b['guest_name']); ?></b> (<?php echo (int)$b['num_guests']; ?>) — <?php echo esc($b['phone']); ?></p>
-<p><?php echo esc($b['room_name']); ?>: <?php echo esc($b['check_in']); ?> → <?php echo esc($b['check_out']); ?> (<?php echo nights_between($b['check_in'],$b['check_out']); ?> nights)</p>
-<p>Total <?php echo peso($b['total_amount']); ?> · reservation fee (non-refundable) <?php echo peso($b['reservation_fee']); ?> · paid <?php echo peso($b['amount_paid']); ?> · balance <?php echo peso($b['total_amount']-$b['amount_paid']); ?></p>
-<p>Refundable if cancelled now: <b><?php echo peso(refundable_on_cancel($b['total_amount'],$b['amount_paid'])); ?></b> (fee is never refunded)</p>
-<p><?php echo esc($b['payment_type']); ?> via <?php echo esc($b['payment_method']); ?> • <?php echo status_badge($b['payment_status']); ?> • <?php echo status_badge($b['booking_status']); ?></p>
-<?php if($b['proof_image']): ?><img src="../<?php echo esc($b['proof_image']); ?>" class="w-100" style="border-radius:8px"><?php endif; ?></div>
-</div></div></div>
-<!-- Edit modal: dates + guests + pay -->
+<p><?php echo esc($b['room_name']); ?>: <?php echo esc($b['check_in']); ?> → <?php echo esc($b['check_out']); ?> (<?php echo $nn; ?> nights)</p>
+<p>Total <?php echo peso($b['total_amount']); ?> · reservation fee (non-refundable) <?php echo peso($b['reservation_fee']); ?> · paid <?php echo peso($b['amount_paid']); ?> · balance <?php echo peso($balance); ?></p>
+<p>Refundable if the guest cancels now: <b><?php echo peso(refundable_on_cancel($b['total_amount'],$b['amount_paid'])); ?></b> (fee is never refunded)</p>
+<p><?php echo esc($b['payment_type']); ?> via <?php echo esc($b['payment_method']); ?> • <?php echo status_badge($b['payment_status']); ?> • <?php echo status_badge($b['booking_status']); ?><?php echo $verified?'':' '.status_badge('Awaiting verification'); ?></p>
+<?php if($b['proof_image']): ?><img src="../<?php echo esc($b['proof_image']); ?>" class="w-100 mb-3" style="border-radius:8px" loading="lazy" decoding="async"><?php endif; ?>
+<h6 class="serif mt-3">History</h6>
+<div class="b-history">
+<?php $evs=money_events($conn,$b['id']); foreach($evs as $e):
+  $amt=(float)$e['amount']; $isPay=$e['kind']==='payment'; $isRef=$e['kind']==='refund'; ?>
+  <div class="b-ev">
+    <span class="b-ev-dot <?php echo $isPay?'ok':($isRef?'bad':''); ?>"></span>
+    <div class="b-ev-body">
+      <b><?php echo ucfirst($e['kind']); ?><?php if($amt!=0): ?> <span class="<?php echo $isPay?'text-success':'text-danger'; ?>"><?php echo $isPay?'+':'−'; ?><?php echo peso(abs($amt)); ?></span><?php endif; ?></b>
+      <?php if($e['method']||$e['reference']): ?><small class="text-muted"> · <?php echo esc(trim(($e['method']??'').' '.($e['reference']?'ref '.$e['reference']:''))); ?></small><?php endif; ?>
+      <?php if($e['note']): ?><div class="small"><?php echo esc($e['note']); ?></div><?php endif; ?>
+      <small class="text-muted"><?php echo date('M j, Y g:i A',strtotime($e['created_at'])); ?> · <?php echo esc($e['actor'] ?: 'system'); ?></small>
+      <?php if($e['proof_image']): ?> · <a href="../<?php echo esc($e['proof_image']); ?>" target="_blank" class="small">proof</a><?php endif; ?>
+    </div>
+  </div>
+<?php endforeach; ?>
+</div>
+</div></div></div></div>
+
+<?php if($b['booking_status']!=='Declined'): ?>
+<!-- Edit: dates & guests only -->
 <div class="modal fade" id="e<?php echo $b['id']; ?>" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
 <div class="modal-header"><h5 class="modal-title serif">Edit #<?php echo $b['id']; ?></h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
 <form method="post"><div class="modal-body">
@@ -262,10 +372,11 @@ $kStParts=[]; foreach($kBySt as $r)$kStParts[]=(int)$r['c'].' '.$r['s'];
 <label class="form-label">Check-in</label><input type="date" name="check_in" class="form-control" value="<?php echo esc($b['check_in']); ?>" required>
 <label class="form-label mt-2">Check-out</label><input type="date" name="check_out" class="form-control" value="<?php echo esc($b['check_out']); ?>" required>
 <label class="form-label mt-2">Guests</label><input type="number" name="num_guests" class="form-control" min="1" max="12" value="<?php echo (int)$b['num_guests']; ?>" required>
-<label class="form-label mt-2">Payment status</label><select name="payment_status" class="form-select"><?php foreach(['Unpaid','Part Paid','Fully Paid'] as $o): ?><option <?php echo $b['payment_status']===$o?'selected':''; ?>><?php echo $o; ?></option><?php endforeach; ?></select>
-<label class="form-label mt-2">Payment type</label><select name="payment_type" class="form-select"><?php foreach(['Advance','Full'] as $o): ?><option <?php echo $b['payment_type']===$o?'selected':''; ?>><?php echo $o; ?></option><?php endforeach; ?></select>
+<label class="form-label mt-2">Payment intent</label><select name="payment_type" class="form-select"><?php foreach(['Advance','Full'] as $o): ?><option <?php echo $b['payment_type']===$o?'selected':''; ?>><?php echo $o; ?></option><?php endforeach; ?></select>
+<div class="alert alert-secondary small mt-3 mb-0">Money is not edited here. Use <b>Record payment</b> or <b>Cancel &amp; refund</b> so every peso stays in the history.</div>
 </div><div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button class="btn btn-ocean">Save</button></div></form>
 </div></div></div>
+<?php endif; ?>
 </td></tr>
 <?php endforeach; ?>
 </table></div></div>

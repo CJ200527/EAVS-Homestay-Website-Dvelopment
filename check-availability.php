@@ -1,5 +1,6 @@
-<?php require 'config/db.php'; require 'config/helpers.php';
+<?php require 'config/db.php'; require 'config/helpers.php'; require 'config/money.php';
 header('Content-Type: application/json');
+money_expire_stale_holds($conn);
 $room_id=(int)($_GET['room_id']??0); $ci=$_GET['check_in']??''; $co=$_GET['check_out']??'';
 if(!$room_id||!$ci||!$co){echo json_encode(['available'=>false,'message'=>'Select room and dates.']);exit;}
 if($ci>=$co){echo json_encode(['available'=>false,'message'=>'Check-out must be after check-in.']);exit;}

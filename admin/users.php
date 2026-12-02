@@ -10,16 +10,24 @@ if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['new_user'])){
     $msg=$st->execute()?'Staff account created.':'Username already exists.';
     if(strpos($msg,'created')!==false){ flash($msg); header('Location: users.php'); exit; } }
 }
-if(isset($_GET['toggle'])){
-  $id=(int)$_GET['toggle'];
-  if($id!==($_SESSION['admin_id']??-1)) $conn->query("UPDATE admins SET active=1-active WHERE id=$id");
-  flash('Account updated.'); header('Location: users.php'); exit;
-}
-if(isset($_GET['del'])){
-  $id=(int)$_GET['del']; $c=$conn->query("SELECT COUNT(*) c FROM admins WHERE role='owner' AND active=1")->fetch_assoc()['c'];
-  $t=$conn->query("SELECT * FROM admins WHERE id=$id")->fetch_assoc();
-  if($t&&!($t['role']==='owner'&&$c<=1)) $conn->query("DELETE FROM admins WHERE id=$id");
-  flash('Account deleted.'); header('Location: users.php'); exit;
+if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['action'])){
+  $aid=(int)($_POST['id']??0); $action=$_POST['action'];
+  if($aid===(int)($_SESSION['admin_id']??-1)){ flash('You cannot change your own account here.','error'); header('Location: users.php'); exit; }
+  if($action==='toggle'){
+    $st=$conn->prepare("UPDATE admins SET active=1-active WHERE id=?"); $st->bind_param('i',$aid); $st->execute(); $st->close();
+    flash('Account updated.'); header('Location: users.php'); exit;
+  }
+  if($action==='delete'){
+    if(!admin_password_ok($conn,(string)($_POST['admin_password']??''))){
+      flash('Wrong password — nothing was deleted.','error'); header('Location: users.php'); exit;
+    }
+    $c=$conn->query("SELECT COUNT(*) c FROM admins WHERE role='owner' AND active=1")->fetch_assoc()['c'];
+    $t=$conn->query("SELECT * FROM admins WHERE id=$aid")->fetch_assoc();
+    if(!$t) flash('Account not found.','error');
+    elseif($t['role']==='owner'&&$c<=1) flash('The last active owner cannot be deleted.','error');
+    else { $conn->query("DELETE FROM admins WHERE id=$aid"); flash('Account deleted.'); }
+    header('Location: users.php'); exit;
+  }
 }
 $q=trim($_GET['q']??''); $fs=trim($_GET['fstart']??''); $fe=trim($_GET['fend']??'');
 $fa=$_GET['factive']??'all'; $fr=$_GET['frole']??'all';
@@ -42,28 +50,28 @@ admin_shell_open('Users','users',false,true,'ocean');
 admin_strip('Users','Staff and owner accounts', '');
 ?>
 <div class="row g-3 mb-3">
-  <div class="col-6 col-xl-3"><div class="kpi-dash glass has-link">
-    <div class="top"><span class="kpi-ic"><svg class="act-icon"><use href="#i-users"/></svg></span><span class="delta delta-abs">all accounts</span></div>
-    <div class="lbl">Total Accounts</div><div class="big"><?php echo $uTot; ?></div>
-    <div class="kpi-sub"><span class="sub"><?php echo $uOwn; ?> owner · <?php echo $uStaff; ?> staff</span><span class="kpi-more">View all →</span></div>
+  <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
+    <div class="kpi-main"><span class="kpi-badge"><svg class="kpi-icon"><use href="#i-users"/></svg></span>
+      <div class="kpi-text"><div class="kpi-title">Total Accounts</div><div class="kpi-value"><?php echo $uTot; ?></div></div></div>
+    <div class="kpi-foot"><?php echo $uOwn; ?> owner · <?php echo $uStaff; ?> staff<span class="kpi-go">View all →</span></div>
     <a class="stretched-link" href="users.php" aria-label="View all accounts"></a>
   </div></div>
-  <div class="col-6 col-xl-3"><div class="kpi-dash glass has-link">
-    <div class="top"><span class="kpi-ic"><svg class="act-icon"><use href="#i-check"/></svg></span><span class="delta delta-live">● can log in</span></div>
-    <div class="lbl">Active Accounts</div><div class="big"><?php echo $uAct; ?></div>
-    <div class="kpi-sub"><span class="sub"><?php echo $uTot-$uAct; ?> deactivated</span><span class="kpi-more">View →</span></div>
+  <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
+    <div class="kpi-main"><span class="kpi-badge tone-green"><svg class="kpi-icon"><use href="#i-check"/></svg></span>
+      <div class="kpi-text"><div class="kpi-title">Active Accounts</div><div class="kpi-value"><?php echo $uAct; ?></div></div></div>
+    <div class="kpi-foot"><?php echo $uTot-$uAct; ?> deactivated<span class="kpi-go">View →</span></div>
     <a class="stretched-link" href="users.php?factive=1" aria-label="View active accounts"></a>
   </div></div>
-  <div class="col-6 col-xl-3"><div class="kpi-dash glass has-link">
-    <div class="top"><span class="kpi-ic"><svg class="act-icon"><use href="#k-key"/></svg></span><span class="delta delta-abs">protected</span></div>
-    <div class="lbl">Owners</div><div class="big"><?php echo $uOwn; ?></div>
-    <div class="kpi-sub"><span class="sub">last active owner kept</span><span class="kpi-more">View →</span></div>
+  <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
+    <div class="kpi-main"><span class="kpi-badge tone-wood"><svg class="kpi-icon"><use href="#k-key"/></svg></span>
+      <div class="kpi-text"><div class="kpi-title">Owners</div><div class="kpi-value"><?php echo $uOwn; ?></div></div></div>
+    <div class="kpi-foot">last active owner kept<span class="kpi-go">View →</span></div>
     <a class="stretched-link" href="users.php?frole=owner" aria-label="View owner accounts"></a>
   </div></div>
-  <div class="col-6 col-xl-3"><div class="kpi-dash glass has-link">
-    <div class="top"><span class="kpi-ic"><svg class="act-icon"><use href="#i-users"/></svg></span><span class="delta delta-abs"><?php echo $uStaff>0?'team':'empty'; ?></span></div>
-    <div class="lbl">Staff</div><div class="big"><?php echo $uStaff; ?></div>
-    <div class="kpi-sub"><span class="sub"><?php echo $uStaff>0?'login-enabled team':'no staff yet — create one'; ?></span><span class="kpi-more">View →</span></div>
+  <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
+    <div class="kpi-main"><span class="kpi-badge tone-cyan"><svg class="kpi-icon"><use href="#i-users"/></svg></span>
+      <div class="kpi-text"><div class="kpi-title">Staff</div><div class="kpi-value"><?php echo $uStaff; ?></div></div></div>
+    <div class="kpi-foot"><?php echo $uStaff>0?'login-enabled team':'no staff yet — create one'; ?><span class="kpi-go">View →</span></div>
     <a class="stretched-link" href="users.php?frole=staff" aria-label="View staff accounts"></a>
   </div></div>
 </div>
@@ -109,8 +117,16 @@ admin_strip('Users','Staff and owner accounts', '');
 <?php if(!$users): ?><tr><td colspan="5" class="text-muted">No users match.</td></tr><?php endif; ?>
 <?php foreach($users as $x): ?><tr>
 <td><span class="guest-cell"><span class="guest-av"><?php echo esc(strtoupper(substr($x['username'],0,1))); ?></span><span><b><?php echo esc($x['username']); ?></b></span></span></td><td><span class="badge <?php echo $x['role']==='owner'?'bg-primary':'bg-secondary'; ?>"><?php echo esc($x['role']); ?></span></td><td><?php echo $x['active']?'<span class="nights-chip">Yes</span>':'<span class="badge bg-secondary">No</span>'; ?></td><td><small class="text-muted"><?php echo esc(substr($x['created_at'],0,10)); ?></small></td>
-<td><div class="act-row nowrap"><a class="btn-act a-dark" title="Toggle active on/off" onclick="return askConfirm('Toggle active for <?php echo esc($x['username']); ?>?','?toggle=<?php echo $x['id']; ?>')"><svg class="act-icon"><use href="#a-undo"/></svg></a>
-<a class="btn-act a-bad" title="Delete account" onclick="return askConfirm('Delete <?php echo esc($x['username']); ?>? Last active owner is protected.','?del=<?php echo $x['id']; ?>')"><svg class="act-icon"><use href="#a-trash"/></svg></a></div></td>
+<td><div class="act-row nowrap">
+<form method="post" class="act-form" data-guard="1" data-guard-title="<?php echo $x['active']?'Deactivate account':'Activate account'; ?>" data-guard-msg="<?php echo $x['active']?'Deactivate':'Activate'; ?> <?php echo esc($x['username']); ?>?<?php echo $x['active']?' Their login will stop working immediately.':''; ?>">
+<input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="<?php echo $x['id']; ?>">
+<button type="submit" class="btn-act a-warn" title="<?php echo $x['active']?'Deactivate account':'Activate account'; ?>"><svg class="act-icon"><use href="#a-undo"/></svg></button>
+</form>
+<form method="post" class="act-form" data-guard="2" data-guard-title="Delete account" data-guard-msg="Delete <?php echo esc($x['username']); ?> permanently? The last active owner is protected." data-guard-target="Account: <?php echo esc($x['username']); ?> (<?php echo esc($x['role']); ?>)">
+<input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?php echo $x['id']; ?>">
+<button type="submit" class="btn-act a-bad" title="Delete account"><svg class="act-icon"><use href="#a-trash"/></svg></button>
+</form>
+</div></td>
 </tr><?php endforeach; ?>
 </tbody>
 </table></div></div>

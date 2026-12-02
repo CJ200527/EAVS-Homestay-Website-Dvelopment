@@ -11,25 +11,27 @@ if (!defined('CHECK_IN_TIME')) { require __DIR__ . '/../config/helpers.php'; }
 ?>
 <div class="alert alert-warning small">
   <strong>Check-in <?php echo CHECK_IN_TIME; ?> · Check-out by <?php echo CHECK_OUT_TIME; ?>.</strong>
-  Please read these terms before booking. Your booking is accepted when you submit the form and agree to these terms.
+  Please read these terms before booking. Submitting the form reserves your dates for <?php echo HOLD_HOURS; ?> hours while we verify your payment.
 </div>
 
 <h3 class="serif">1. Booking &amp; Confirmation</h3>
-<p>Your booking is <strong>confirmed the moment you submit the booking form</strong>, and your selected dates are reserved exclusively for you. There is no approval wait. No other guest can book the same room for overlapping dates while your booking stands. To release your dates, contact the homestay so your reservation can be cancelled.</p>
+<p>Submitting the booking form reserves your dates for <strong><?php echo HOLD_HOURS; ?> hours</strong>. During that window the homestay contacts you and verifies your payment. Once verified, your booking stays confirmed and no other guest can book the same room for overlapping dates.</p>
+<p><strong>If no payment is verified within <?php echo HOLD_HOURS; ?> hours, the hold expires automatically and the dates are released</strong> for other guests. If you still want the room after that, simply book again.</p>
 
 <h3 class="serif">2. Payment</h3>
 <ul>
   <li>Room rate is <strong>₱3,000 per night</strong>, per unit.</li>
-  <li>A <strong>non-refundable reservation fee of ₱<?php echo number_format(RESERVATION_FEE, 0); ?></strong> secures your booking and is deducted from your total.</li>
-  <li>The remaining balance is payable on arrival in <strong>Cash</strong>, or you may settle by <strong>GCash</strong> or <strong>Maya</strong>.</li>
-  <li>You may instead pay the <strong>full amount</strong> at the time of booking.</li>
-  <li><strong>Proof of payment is required for every payment method, cash included.</strong> Upload a photo or screenshot of the payment when you book — even for a face-to-face cash handover — so there is a clear record of what was paid. jpg/png/webp, under 2MB.</li>
-  <li>If you are already at the homestay and cannot upload anything, the homestay can create the booking on your behalf and attach the proof for you. Just ask.</li>
-  <li>Your booking is treated as settled once the homestay has verified payment in full.</li>
+  <li>A <strong>non-refundable reservation fee of ₱<?php echo number_format(RESERVATION_FEE, 0); ?></strong> secures your booking and is part of the total (not an extra charge).</li>
+  <li>To keep your dates, pay the <strong>reservation fee</strong> (Advance) or the <strong>full amount</strong> (Full) and have it verified by staff within <?php echo HOLD_HOURS; ?> hours.</li>
+  <li><strong>GCash, Maya and Bank Transfer:</strong> upload a photo or screenshot of the payment when you book (jpg/png/webp, up to 50MB).</li>
+  <li><strong>Cash:</strong> pay at the homestay within the <?php echo HOLD_HOURS; ?>-hour window. Staff record the payment and upload the proof for you — no upload is needed from you.</li>
+  <li>The remaining balance is payable on arrival in <strong>Cash</strong>, or by <strong>GCash</strong> or <strong>Maya</strong>.</li>
+  <li>Every payment is verified by staff and recorded in the booking history. Your booking is treated as settled once the homestay has verified payment in full.</li>
+  <li>If you are already at the homestay and cannot upload anything, staff can create the booking on your behalf and attach the proof for you. Just ask.</li>
 </ul>
 
 <h3 class="serif">3. Cancellation &amp; Refund</h3>
-<p>The <strong>₱<?php echo number_format(RESERVATION_FEE, 0); ?> reservation fee is non-refundable</strong>. Only amounts paid <em>above</em> the reservation fee are refundable:</p>
+<p>The <strong>₱<?php echo number_format(RESERVATION_FEE, 0); ?> reservation fee is non-refundable</strong> once paid. Only amounts paid <em>above</em> the reservation fee are refundable when you cancel:</p>
 <div class="table-responsive">
   <table class="table table-sm spec-table">
     <thead><tr><th>Amount you paid</th><th>Refundable on cancellation</th></tr></thead>
@@ -39,7 +41,7 @@ if (!defined('CHECK_IN_TIME')) { require __DIR__ . '/../config/helpers.php'; }
     </tbody>
   </table>
 </div>
-<p class="text-muted small">Refunds are returned to the same payment method used, within 7 days of the cancellation being approved.</p>
+<p class="text-muted small">Refunds are returned to the same payment method used, within 7 days of the cancellation being approved. Every refund is recorded in the booking history with a reference number and a note, so both you and the owner can see exactly what was returned.</p>
 
 <h3 class="serif">4. Check-in &amp; Check-out</h3>
 <ul>
@@ -61,7 +63,7 @@ if (!defined('CHECK_IN_TIME')) { require __DIR__ . '/../config/helpers.php'; }
 </ul>
 
 <h3 class="serif">6. Included in Your Stay</h3>
-<p>Room 1 includes a <strong>free 1-day scooter rental</strong> as part of the base package. Licence requirements, fuel, return time and damage terms are confirmed with the homestay at booking.</p>
+<p><strong>Select rooms</strong> include a <strong>free 1-day scooter rental</strong> as part of their package — look for the note on the room page. Licence requirements, fuel, return time and damage terms are confirmed with the homestay at booking.</p>
 
 <h3 class="serif">7. If the Homestay Cancels</h3>
 <p>If the homestay cancels your booking for any reason, <strong>any amount you have paid is refunded in full</strong>.</p>

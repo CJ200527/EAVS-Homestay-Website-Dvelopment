@@ -2,52 +2,50 @@
 
 > Token-saving file. Read this + README.md + AGENTS.md first. Do not re-scan images unless design changes.
 
-## Status (v0.12.3 current, handoff 2026-10-18)
-- **v0.12 "Instant Reservation" shipped.** Bookings now confirm instantly and reserve their dates (`Confirmed` blocks inventory) — no admin approval, so two guests can no longer both pay for the same night. Check-then-insert is transaction + `FOR UPDATE` guarded.
-- Money: `reservation_fee` ₱1,000 non-refundable + `amount_paid`; refund = `max(0, amount_paid − 1000)`. Advance/Fult intent kept; `Advance Paid` status removed; **Mark Fully Paid requires a proof photo**.
-- **Email fully removed** (form + DB column). **Terms & Conditions** open in a modal over the booking form (no page hop, input preserved); standalone `terms.php` kept + footer-linked. Required, server-side enforced. Check-in 2PM / out 11AM surfaced on form + receipt.
-- Admin actions: View · Edit · Mark Fully Paid · overflow(Check in/out, Complete, Decline). Approve/Unapprove gone.
-- **DB is empty (0 bookings)** — owner wiped it to test the new flow himself. Proofs folder empty but upload flow intact.
-- ⚠️ **Do not regress the overlap guard.** `IN ('Confirmed,CheckedIn')` (one quoted string) matched nothing and silently allowed double bookings — it shipped once. Always use `blocking_status_sql()`.
-- ⚠️ `verify.ps1` now POSTs the booking form; GET-only checks missed four fatal errors that lint and HTTP 200 both passed.
-- Open: git still 1 commit/unpushed; Group B guest emoji→SVG; T11 hosting deferred; T4/T8/T10 still 0%.
-- **Deep Ocean Glass live on ALL 4 admin pages** (owner approved pilot and rolled out). Notification + filter panels are now true frosted glass; filter panel opens left.
-- Emoji removed from admin toasts (`🔔` U+1F514 was rendering as `??` — astral-plane, no emoji font). **Guest site still has 20 emoji** in footer/index/room-details/booking — agreed to swap for inline SVG, NOT yet done.
-- Dashboard: revenue = pointy crypto area chart (`L`-only, no smoothing) with `3/6/12m` filter; occupancy has `30/60/90d` filter; timeline shows its date range; uniform `--dash-gap` rhythm.
-- Verified: 200 on 12 routes, zero new Apache errors (caught+fixed a `$f['cat']` regression this pass).
-- Still open: #1/#2 sit in `Approved` from September (inflates 30-day occupancy) — needs owner call. T11 hosting deferred. T4 mockups, T8 maps/payments, T10 UAT still 0%. Git: 1 commit, nothing pushed.
-- **Deep Ocean Glass pilot** live on Dashboard + Booking (`body.theme-ocean`, oceanfront photo + gradient scrim + frosted panels, cyan + wood accents). Rooms/Users still Navi pending owner verdict.
-- Data reconciled + seeded: #6/#8 CheckedOut, #7 Declined; #9 Maria CheckedIn R1, #10 Paolo Pending R2, #11 Ana Approved+Paid R1, #12 Liza CheckedOut+Paid R2. Revenue Sep ₱21k + Oct ₱18k.
-- Verified: 200 on 12 routes, zero new Apache errors, overlap guard + Pending-does-not-block both proven, GCash proof upload exercised.
-- **Repo fix done:** 17 photos restored to source `assets/images/` (source had only `logo.jpg`).
-- Gantt Progress column corrected to reality (dates/scope untouched).
-- Still open: #1/#2 sit in `Approved` from September (inflates 30-day occupancy to 28%) — needs owner call on marking `Completed`. T11 hosting deferred by owner. T4 mockups, T8 maps/payments, T10 UAT still 0%.
-- Git: still 1 commit, changes uncommitted/unpushed — needs owner go-ahead.
-- Guest site Telly-styled + offline (vendored Bootstrap/FullCalendar, `?v=20251008`). Curtain login card final (flex-centered, two-step roll-up). Booking success = centered receipt modal + canvas PNG save (Save violet / Confirm green / Close blue, white text locked).
-- Admin suite, ALL pages Navi theme (`body.navi`, Aura retired): `admin/layout.php` shell `($title,$active,$glass,$navi)` — categorized sidebar + logout bottom + SVG `a-*` sprite, unified glass strip header (title + actions + bell + user), flash toasts, bell activity, skeleton on `?welcome=1`, cascade unveil, uniform toolbars (`[search+refresh] … [funnel+Create]`, `.tool-left`/`.tool-right`), centered modals.
-- Dashboard order: strip → uniform KPIs (absolute-change chips, no %) → Timeline → [Revenue bars | Occupancy + available tonight] → Recent Activity full-width. Room Rented + calendar-month removed.
-- Rooms page: 4 KPI cards (Total Units · Free Tonight · Active Stays · Total Stays, absolute counts, filter-independent).
-- Booking page: 4 KPI cards (Needs Review · Today's Movements · Awaiting Payment · Total Bookings, Review links to `?filter=Pending`).
-- Users page: 4 KPI cards (Total · Active · Owners · Staff-zero, all clickable to exact slices).
-- Clickable KPIs: whole-card `.stretched-link` only where destination shows exactly that slice (9 cards); others static, never fake links.
-- Decisions locked: Revenue = Fully Paid sum. Edit = dates+guests+pay. Rooms pending/active approval (guests see active-only; cover upload required). No public signup (owner creates staff).
-- Live data 2026-10-06: 5 bookings (#1 Approved/Fully Paid, #2 Approved/Fully Paid, #6 CheckedIn/Pending, #7 Pending/Pending, #8 Approved/Pending — #6–8 are owner's live Oct tests, DO NOT delete); 2 rooms active; 1 admin (admin/owner).
-- Next: midterm demo rehearsal (WiFi off) -> GitHub push (`eavs-homestay` planned; ignore `uploads/proofs/*`).
-- Source of truth: `C:\Users\user\OneDrive\Desktop\BSIT 3A 1ST SEM\SIA 101 - SYSTEM INTEGRATION & ARCHITECHTURE 1\EAVS Homestay Website Dvelopment\`
-- Mirror (update every change): `C:\xampp\htdocs\EAVS Homestay Website Development\` — exact relative paths.
+## Status (v0.16.1 current, handoff 2026-12-02)
+- **v0.16.1 Round 3 image delivery:** guest heroes are preloaded via `$preloadImage` in `includes/header.php` + `fetchpriority="high"` (home 528041068; rooms/room-details/booking/terms 526532030). Below-fold gallery/room/admin images use `loading="lazy" decoding="async"`; the room-details cover carries real `width`/`height` so it no longer shifts text. No CSS/JS asset edits, so `?v=` unchanged. Heroes are still full-size originals (614 KB / 796 KB) — resized/WebP derivatives need owner approval.
+- **v0.16.0 Round 1 security (deploy prep):** root `.htaccess` blocks `tools/`, SQL/MD/log/ini/ps1/zip files, old originals and dotfiles, disables directory listing and sends security headers. `install.php` is local-only. `config/session.php` is now the only session starter: `EAVSSESSID`, HttpOnly, SameSite=Lax, Secure under HTTPS, strict mode, cookies only; ID regenerated on login; logout deletes the cookie; admin HTML is `no-store`. 5 bad logins = 30-second lock. DB errors are logged; visitors get a generic message. **`admin/123` is kept on purpose for the demo.**
+- **v0.15.3:** register sorts newest creation first (`created_at DESC, id DESC`). On owner request the booking register was emptied for end-to-end flow testing (12 bookings + 25 events removed; backup `tools/backup-bookings-20261122.sql`; AUTO_INCREMENT reset so the next booking is Client-001). Rooms (4), galleries (23) and users (1) untouched; proof files remain on disk.
+- **v0.15.1 fix:** the guard password step now works (`admin.js` binds `#guardPassForm` via a delegated listener — it used to bind before the markup existed, so correct passwords did nothing).
+- **v0.15.2 Booking register:** columns are Client Number (`Client-032`) · Guest (name / payment | method / phone) · Room · Dates+Duration · Pay · Total (+balance) · Proof · Status · Actions, all left aligned. One scroll pane: sticky header + frozen Client/Guest columns (solid rows), `⋯` menu removed, Check-in/Check-out/Complete/Cancel visible as icons with instant 120ms tooltips. Check-in/out/complete are now POST `booking_action` forms behind the 1-step confirm (GET handler removed). KPI numbers are upright (no italic) on every page. Assets `?v=20261122c` (CSS d); table cells are nowrap — zooming scrolls instead of squeezing.
+- **Rooms are content-managed (v0.15).** `rooms.bed_type / amenities / perk_note` + `room_images` (max 8, cascade). Admin Add/Edit are centered modals; edit auto-opens from `?edit=id` and supports tick-to-remove gallery photos. Guest pages (`rooms.php`, `room-details.php`, `booking.php`, `index.php`, terms) read the DB — **never add per-room-id hardcoding again**.
+- **Risky-action guard:** `form[data-guard="2"]` → confirm modal → own admin password (`admin_password_ok()`, server re-checks). 2-step: delete room, approve room, delete user, refund > 0. 1-step: hide room, activate/deactivate user, check-in/out/complete. All state changes are POST; wrong password = red toast + no change.
+- **Rooms rows:** See details (modal), View guest page (external icon), Edit, Approve/Hide, Delete. Delete only removes files under `assets/images/rooms/`; blocked while Confirmed/CheckedIn bookings exist.
+- **Uploads:** 50MB per image via `config/image.php` (GD downscale when loaded). php.ini on this machine: `upload_max_filesize=50M`, `post_max_size=256M`, `extension=gd` enabled (backup `php.ini.bak-eavs`). A fresh XAMPP needs the same settings.
+- **Front end pass done (v0.14):** post-login skeleton mirrors the real shell 1:1 (measured geometry), all admin KPI strips use `.kpi-card`, analytics cards own labeled segmented filters, modals open in ~18ms with `eavModalIn`, row dropdowns (z1200) and notif/filter panels (z650) verified topmost, Reports KPI spacing fixed. `admin.css`/`admin.js?v=20261122`.
+- **Money is a ledger.** `booking_events` is the source of truth; `amount_paid` = sum of its events. Kinds: created/payment/refund/status/note/expired. Every action is visible in Booking → View → History.
+- **Guest booking records no money.** Submit creates `Confirmed` + `Unpaid` + `hold_expires_at = NOW()+24h`. Digital methods attach proof at booking; cash is paid at the desk. Unverified holds are released lazily by `money_expire_stale_holds()` → `Declined` / `cancel_reason='expired'`.
+- **Staff verify money** with ✓ Record/verify payment (`money_record_payment`): transaction + `FOR UPDATE`, caps at balance, sets `payment_verified_at`, clears the hold, writes a ledger row. Cash proof is uploaded by staff.
+- **Cancel/refund:** guest refund = `max(0, paid − ₱1,000)`; homestay refund = all paid. Required note, digital reference, owner-only when refund > 0. Dates release immediately.
+- **Walk-in** requires proof and verifies the payment in the same request.
+- **Reports** in the admin sidebar: hub + Booking Register / Revenue / Occupancy, each with CSV and PDF (hand-written `config/pdf.php`; peso is `PHP` in PDFs).
+- ⚠️ **Never regress the overlap guard.** Use `blocking_status_sql()` → `('Confirmed','CheckedIn')`. A single quoted string matches nothing. Check-then-insert stays inside `begin_transaction` + `SELECT … FOR UPDATE`.
+- ⚠️ Proof rules: guest digital = proof required at booking; guest cash = staff proof when paid; walk-in = proof required for every method. `amount_paid` is never typed directly.
+- **Demo data:** 8 `DEMO-` bookings (#30–37) cover unpaid hold, verified partial, fully paid, checked-in walk-in, guest refund, homestay refund, expired hold, last-month revenue. Reset: `php tools/seed-demo.php --reset`, reseed: `php tools/seed-demo.php`. Demo proof: `uploads/proofs/demo-proof.jpg`.
+- **Do not delete owner rows** (#6–8 and any non-`DEMO-` row) without explicit confirmation. Agent test rows (`verify-bot`, `verify-walkin`, `verify-flow`) are safe to remove.
+- **Verified:** `verify.ps1` ALL GREEN (28-file parity incl. `.htaccess`, guest pages + `config/session.php`, 10 pages leak-scanned, 11 routes, guest POST + overlap + terms + walk-in POST). v0.16.1 also HTTP-checked preload/lazy hints on the five guest pages. E2E create/approve/update/delete and all guards tested, test rows removed.
+- **Deploy prep:** Round 1 done; Round 2 = deploy zip + SQL dump + change-password screen + honest upload-limit copy + host dry run. Demo target is Monday. Owner still has to test the v0.14 front-end round + v0.15 rooms. Git still uncommitted/unpushed (offer a backup checkpoint, never commit unprompted).
+- **Still open:** `uploads/proofs/*` is reachable by direct URL if the random filename is known (Round 2: authenticated viewer or storage outside the web root).
 
 ## Stack / Env
-- XAMPP: PHP 8.2.12 (`C:\xampp\php\php.exe`), MariaDB 10.4.32 (`C:\xampp\mysql\bin\mysql.exe`), Apache+MySQL running
-- DB: `localhost/root/''/eavs_homestay`. Import `database.sql` or run `install.php`. Admin `admin/123` (owner).
+- XAMPP: PHP 8.2.12 (`C:\xampp\php\php.exe`), MariaDB 10.4.32 (`C:\xampp\mysql\bin\mysql.exe`), Apache+MySQL running.
+- DB: `localhost/root/''/eavs_homestay`. Fresh install: `database.sql` or `install.php`. Admin `admin/123` (owner).
 - Frontend: local vendor only. No composer/npm. System fonts (Georgia + Segoe UI).
-- Lint: `& "C:\xampp\php\php.exe" -l <file>`. Test: `Invoke-WebRequest http://localhost/EAVS%20Homestay%20Website%20Development/...`
+- Lint: `& "C:\xampp\php\php.exe" -l <file>`. Serve: `http://localhost/EAVS%20Homestay%20Website%20Development/...`
+- Gate: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify.ps1` → must print ALL GREEN.
 
 ## Conventions
-- Overlap blocks only on Approved/CheckedIn (`config/helpers.php:is_room_available()`).
-- Payment: type Advance/Full, method Cash/GCash/Maya, proof required if not Cash (`uploads/proofs/`).
-- Admin guard: `admin/auth.php` (+ `require_owner()`). All booking/user/room state changes behind centered confirm modal.
-- Rooms: `status` pending/active; guests (landing/rooms/booking/details/availability) see active-only. Cover upload required on create.
-- Prices: both ₱3,000. Room 1 = scooter badge. Room 2 package TBD.
-- Sync rule: every source edit -> mirror same relative path (`css/`+`js/` subfolders, never `assets/` root — that caused v0.4.1 stale-asset bug). Bump `?v=` after CSS/JS edits (current `?v=20251008`). Verify with 200 check.
+- Inventory blocks on Confirmed/CheckedIn only (`config/helpers.php:is_room_available()`).
+- Payment: type Advance/Full; method Cash/GCash/Maya/Bank; `payment_status` Unpaid/Part Paid/Fully Paid.
+- Admin guard: `admin/auth.php` (`require_owner()` for Users + refunds). State changes use POST forms with `data-guard="1|2"` (2 = confirm + own password) and centered modals.
+- Sessions: every entry point requires `config/session.php`; **never call raw `session_start()`** or the hardened cookie flags are bypassed. Cookie name is `EAVSSESSID` (old `PHPSESSID` sessions are simply logged out once).
+- Exposure: keep the root `.htaccess` (blocks tools, SQL/MD, dotfiles, old originals); `install.php` only runs from localhost; never upload `tools/` or `*.sql` backups.
+- Login lockout is session-scoped (5 fails → 30s). It is a speed bump, not a substitute for changing `admin/123` before the public demo.
+- Rooms: `status` pending/active; guests see active-only. Cover required. Bed/amenities/perk come from the room row; gallery from `room_images` (max 8). Never hardcode room content by id.
+- Images: keep the hero preload (`$preloadImage` before `includes/header.php`) + `fetchpriority="high"` on `.telly-hero img.bg`; below-fold images stay `loading="lazy" decoding="async"`. Reserve space with CSS height/aspect-ratio or `width`/`height`; never lazy-load the hero.
+- Uploads: 50MB images through `config/image.php` (`image_store`, `image_delete`). Delete only agent/app uploads under `assets/images/rooms/` or `uploads/proofs/`.
+- Prices: per-room `price_per_night` (seeds ₱3,000/night). The scooter perk is Room 1's `perk_note`, not a code branch. Check-in 2:00 PM / out 11:00 AM.
+- No email column. Terms required; content in `includes/terms-content.php`, modal inside `booking.php`, server gate on hidden `agree_terms`.
+- Sync every source edit to `C:\xampp\htdocs\EAVS Homestay Website Development\` with the exact relative path; never dump into `assets/` root. Bump `?v=` after CSS/JS edits.
 - Do NOT edit `Images of the Place/` originals. Web images: `assets/images/room1|room2|outside|rooms/`, logo `assets/images/logo.jpg`.
-- Test rows: remove only rows the agent created for verification; NEVER delete owner's live rows (#6–8) without explicit confirmation. No file deletions without explicit owner confirmation.
+- No file deletions without explicit owner confirmation.

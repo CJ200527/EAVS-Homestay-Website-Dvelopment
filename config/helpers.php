@@ -6,6 +6,7 @@
 const RESERVATION_FEE = 1000.00;
 const CHECK_IN_TIME  = '2:00 PM';
 const CHECK_OUT_TIME = '11:00 AM';
+const HOLD_HOURS = 24;   // unverified bookings release their dates after this
 // Statuses that hold inventory. MUST be rendered as a quoted SQL list
 // ('Confirmed','CheckedIn') -- never as one quoted string ('Confirmed,CheckedIn'),
 // which is a single value that matches no row and silently disables the guard.
@@ -67,25 +68,90 @@ function commit_or_rollback($conn, $ok) {
 function esc($s) { return htmlspecialchars($s ?? '', ENT_QUOTES, 'UTF-8'); }
 // Flash toast (survives one redirect, rendered by admin shell as a toast card)
 function flash($msg, $cat='success') {
-  if (session_status() !== PHP_SESSION_ACTIVE) session_start();
+  require_once __DIR__ . '/session.php';
   $_SESSION['flash'] = ['msg'=>$msg, 'cat'=>$cat];
 }
 function flash_html() {
-  if (session_status() !== PHP_SESSION_ACTIVE) session_start();
+  require_once __DIR__ . '/session.php';
   if (empty($_SESSION['flash'])) return '';
 $f = $_SESSION['flash']; unset($_SESSION['flash']);
   $cat = in_array($f['cat'],['success','error','danger','info']) ? $f['cat'] : 'info';
-  return '<div class="toast-card toast-'.$cat.'">'
+  $svg = [
+    'success' => '<svg class="toast-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+    'danger'  => '<svg class="toast-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+    'info'    => '<svg class="toast-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>',
+  ];
+  $icon = $svg[$cat === 'error' ? 'danger' : $cat] ?? $svg['info'];
+  return '<div class="toast-card toast-'.$cat.'">'.$icon
     . '<span class="toast-message">'.esc($f['msg']).'</span>'
     . '<button type="button" class="toast-close" onclick="this.parentNode.remove()">✕</button></div>';
 }
 function status_badge($s) {
     $map = ['Confirmed'=>'primary','Declined'=>'danger','Completed'=>'success','CheckedIn'=>'info','CheckedOut'=>'dark',
-            'Unpaid'=>'secondary','Part Paid'=>'warning','Fully Paid'=>'success'];
+            'Unpaid'=>'secondary','Part Paid'=>'warning','Fully Paid'=>'success',
+            'Awaiting verification'=>'warning','Verified'=>'success','Expired'=>'secondary'];
     $c = $map[$s] ?? 'secondary';
     return '<span class="badge bg-'.$c.'">'.esc($s).'</span>';
 }
 // Refund preview per the T&C: the ₱1,000 reservation fee is never refunded.
 function refundable_on_cancel($total, $paid) {
     return max(0, (float)$paid - RESERVATION_FEE);
+}
+
+// ---- Risky-action guard: re-check the signed-in admin's own password ----------
+function admin_password_ok($conn, $password) {
+    $id = (int)($_SESSION['admin_id'] ?? 0);
+    if ($id <= 0 || !is_string($password) || $password === '') return false;
+    $st = $conn->prepare("SELECT password_hash FROM admins WHERE id=? AND active=1");
+    if (!$st) return false;
+    $st->bind_param('i', $id); $st->execute();
+    $row = $st->get_result()->fetch_assoc();
+    $st->close();
+    return $row ? password_verify($password, $row['password_hash']) : false;
+}
+
+// ---- Room content (staff-editable; guest pages never hardcode by room id) ----
+function room_amenities($room) {
+    $out = [];
+    foreach (preg_split('/\r\n|\r|\n/', (string)($room['amenities'] ?? '')) as $line) {
+        $line = trim($line);
+        if ($line !== '') $out[] = $line;
+    }
+    return $out;
+}
+function room_amenity_icon($line) {
+    $s = strtolower((string)$line);
+    if (preg_match('/air\s*con|aircon|\bac\b|a\/c/', $s)) return '❄️';
+    if (preg_match('/\btv\b|television/', $s)) return '📺';
+    if (preg_match('/wi-?fi|internet/', $s)) return '📶';
+    if (preg_match('/dispenser|hot\/cold|drinking water/', $s)) return '💧';
+    if (preg_match('/dining|table|kitchen/', $s)) return '🍽️';
+    if (preg_match('/fridge|refrigerator/', $s)) return '🧊';
+    if (preg_match('/scooter|motorbike|motorcycle/', $s)) return '🛵';
+    if (preg_match('/parking|garage/', $s)) return '🚗';
+    if (preg_match('/shower|bath|toilet|hot water/', $s)) return '🚿';
+    if (preg_match('/bed|bunk/', $s)) return '🛏️';
+    if (preg_match('/fan/', $s)) return '🌀';
+    if (preg_match('/ocean|sea|beach|lawn|garden/', $s)) return '🌊';
+    return '✔';
+}
+function room_gallery($conn, $roomId) {
+    if (!$conn || !($conn instanceof mysqli)) return [];
+    $st = $conn->prepare("SELECT path FROM room_images WHERE room_id=? ORDER BY sort_order,id");
+    if (!$st) return [];
+    $id = (int)$roomId;
+    $st->bind_param('i', $id); $st->execute();
+    $rows = $st->get_result()->fetch_all(MYSQLI_ASSOC);
+    $st->close();
+    return array_column($rows, 'path');
+}
+// Gallery when present, otherwise just the cover photo.
+function room_photos($conn, $room) {
+    $g = room_gallery($conn, $room['id'] ?? 0);
+    if (!$g && !empty($room['image_urls'])) $g = [$room['image_urls']];
+    return $g;
+}
+function room_bed_label($room) {
+    $bed = trim((string)($room['bed_type'] ?? ''));
+    return $bed !== '' ? $bed : 'Ask us';
 }

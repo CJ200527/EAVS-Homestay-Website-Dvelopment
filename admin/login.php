@@ -1,13 +1,29 @@
-<?php session_start();
+<?php require_once __DIR__ . '/../config/session.php';
 if(isset($_SESSION['admin'])){header('Location: dashboard.php');exit;}
 require '../config/db.php'; require '../config/helpers.php';
 $err='';
-if($_SERVER['REQUEST_METHOD']==='POST'){
+$now=time();
+$lockUntil=(int)($_SESSION['login_lock_until'] ?? 0);
+if($lockUntil>$now){
+  $err='Too many attempts. Please wait '.($lockUntil-$now).' seconds and try again.';
+}elseif($_SERVER['REQUEST_METHOD']==='POST'){
   $u=$_POST['username']??'';$p=$_POST['password']??'';
   $st=$conn->prepare("SELECT * FROM admins WHERE username=?");$st->bind_param('s',$u);$st->execute();
   $a=$st->get_result()->fetch_assoc();
-  if($a&&($a['active']??1)==1&&password_verify($p,$a['password_hash'])){$_SESSION['admin']=$a['username'];$_SESSION['admin_role']=$a['role']??'staff';$_SESSION['admin_id']=$a['id'];flash('Welcome back, '.$a['username'].'.');header('Location: dashboard.php?welcome=1');exit;}
-  $err='Invalid username or password.';
+  if($a&&($a['active']??1)==1&&password_verify($p,$a['password_hash'])){
+    session_regenerate_id(true);
+    unset($_SESSION['login_fails'],$_SESSION['login_lock_until']);
+    $_SESSION['admin']=$a['username'];$_SESSION['admin_role']=$a['role']??'staff';$_SESSION['admin_id']=$a['id'];
+    flash('Welcome back, '.$a['username'].'.');header('Location: dashboard.php?welcome=1');exit;
+  }
+  $fails=(int)($_SESSION['login_fails'] ?? 0)+1;
+  if($fails>=5){
+    $_SESSION['login_fails']=0;$_SESSION['login_lock_until']=$now+30;
+    $err='Too many attempts. Please wait 30 seconds and try again.';
+  }else{
+    $_SESSION['login_fails']=$fails;
+    $err='Invalid username or password.';
+  }
 }
 ?>
 <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">

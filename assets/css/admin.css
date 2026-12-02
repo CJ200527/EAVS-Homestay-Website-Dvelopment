@@ -65,15 +65,45 @@ to{opacity:1;transform:none;}
 @keyframes toastOut{from{opacity:1;}
 to{opacity:0;transform:translateY(-20px) scale(.9);}
 }
-/* Skeleton shimmer (login arrival only) */.skeleton-block{background:linear-gradient(90deg,#e2e8f0 25%,#f1f5f9 50%,#e2e8f0 75%);background-size:200% 100%;animation:shimmer 1.5s infinite;border-radius:6px;}
+/* Skeleton shimmer (login arrival only) — mirrors the real dashboard layout */
+.skeleton-block{background:linear-gradient(90deg,rgba(255,255,255,.06) 25%,rgba(255,255,255,.14) 50%,rgba(255,255,255,.06) 75%);background-size:200% 100%;animation:shimmer 1.5s infinite;border-radius:10px;}
 @keyframes shimmer{0%{background-position:-200% 0;}
 100%{background-position:200% 0;}
 }
-#skeleton-overlay{position:fixed;inset:0;background:#eaf3f8;z-index:9998;display:none;overflow:hidden;}
-#skeleton-overlay.show{display:flex;}
-.skeleton-sidebar{width:230px;background:#dcebf5;border-right:1px solid #c4dcee;padding:16px 14px;display:flex;flex-direction:column;gap:12px;}
-.skeleton-main{flex:1;display:flex;flex-direction:column;overflow:hidden;}
-.skeleton-header{height:72px;background:#bcdcf3;border-bottom:1px solid #9ecbe9;display:flex;align-items:center;justify-content:space-between;padding:12px 28px;}
+#skeleton-overlay{position:fixed;inset:0;z-index:9998;display:none;overflow:hidden;background:
+  linear-gradient(165deg,rgba(10,74,122,.78) 0%,rgba(5,33,55,.90) 52%,rgba(3,22,40,.95) 100%),
+  radial-gradient(900px 520px at 84% 4%,rgba(45,212,191,.22) 0%,transparent 62%),
+  radial-gradient(760px 620px at 6% 100%,rgba(200,169,126,.13) 0%,transparent 58%),
+  url('../images/outside/528041068_122133605528410695_6982286475227622801_n.jpg') center/cover no-repeat #05192b;}
+#skeleton-overlay.show{display:block;}
+/* Mirrors the real shell 1:1 (measured at 1440×900): floating rail inset 1rem,
+   .ad-main at 230px+1rem, .ad-body 1.5rem 1rem .5rem, strip 99px, KPI 154px,
+   timeline 341px, chart/donut 407px — the fade lands without a single shift. */
+.skeleton-sidebar{position:absolute;inset:1rem auto 1rem 1rem;width:230px;border-radius:1.25rem;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.22);box-shadow:0 12px 40px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.18);padding:1.2rem .9rem;display:flex;flex-direction:column;gap:.45rem;}
+.skeleton-main{margin-left:calc(230px + 1rem);height:100%;padding:1.5rem 1rem 1.5rem .5rem;display:flex;flex-direction:column;gap:1rem;overflow:hidden;}
+.skeleton-strip{height:99px;border-radius:1.2rem;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.18);display:flex;align-items:center;justify-content:space-between;padding:1.1rem 1.4rem;flex:0 0 auto;}
+.skeleton-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1rem;flex:0 0 auto;}
+.skeleton-card{min-height:154px;border-radius:1.2rem;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6rem;padding:1.1rem 1rem 1rem;flex:0 0 auto;}
+.skeleton-split{display:grid;grid-template-columns:7fr 5fr;gap:1rem;flex:0 0 auto;}
+.sk-brand{height:40px;width:62%;margin-bottom:.6rem;}
+.sk-sec{height:9px;width:34%;opacity:.65;margin-top:.5rem;}
+.sk-nav{height:35px;width:100%;}
+.sk-nav.short{width:78%;}
+.sk-bottom{margin-top:auto;display:flex;flex-direction:column;gap:.65rem;}
+.sk-title{height:26px;width:190px;margin-bottom:.5rem;}
+.sk-sub{height:12px;width:260px;}
+.sk-tools{display:flex;align-items:center;gap:.8rem;}
+.sk-bell{width:40px;height:40px;border-radius:50%;}
+.sk-user{width:172px;height:42px;border-radius:21px;}
+.sk-badge{width:46px;height:46px;border-radius:12px;}
+.sk-line{height:13px;width:118px;}
+.sk-line.short{width:78px;}
+.sk-timeline{height:341px;border-radius:1.2rem;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);padding:1rem;flex:0 0 auto;}
+.sk-chart,.sk-donut{height:407px;border-radius:1.2rem;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);padding:1rem;flex:0 0 auto;}
+.sk-activity{height:576px;border-radius:1.2rem;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);padding:1rem;flex:0 0 auto;}
+@media (max-width:1199.98px){.skeleton-kpis{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media (max-width:860px){.skeleton-sidebar{display:none;}.skeleton-main{margin-left:0;padding:1rem;}}
+@media (max-width:767.98px){.skeleton-split{grid-template-columns:1fr;}}
 /* Cascade unveil (internal nav, sidebar stays still) */.cascade-unveil{opacity:0;transform:translateY(-20px);animation:revealUp .6s cubic-bezier(.25,1,.5,1) forwards;}
 @keyframes revealUp{to{opacity:1;transform:none;}
 }
@@ -88,6 +118,8 @@ to{opacity:0;transform:translateY(-20px) scale(.9);}
 .icon-btn.open{background:var(--ocean);color:#fff;}
 /* Action icon buttons: quiet monochrome rest, color + lift on hover */.act-icon{width:16px;height:16px;flex-shrink:0;vertical-align:-3px;}
 .act-row{display:flex;flex-wrap:wrap;gap:.3rem;}
+.act-row form.act-form{display:inline-flex;margin:0;}
+.modal .gallery img{width:100%;aspect-ratio:4/3;object-fit:contain;background:rgba(255,255,255,.08);border-radius:.5rem;border:1px solid rgba(255,255,255,.25);}
 .btn-act{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:.5rem;background:#fff;border:1px solid #d9e6f0;color:#54677a;cursor:pointer;transition:transform .15s ease,box-shadow .15s ease,background .15s ease,color .15s ease,border-color .15s ease;}
 .btn-act:hover{transform:translateY(-2px);box-shadow:0 4px 10px rgba(10,74,122,.25);}
 .btn-act.a-view:hover{background:#e1f3fe;border-color:#53c5f1;color:#0277bd;}
@@ -300,6 +332,7 @@ body.theme-ocean .theme-bg{
 body.theme-ocean .ad-main{background:transparent;position:relative;z-index:1;}
 /* --- Frosted panels (head-strip needs !important: navi block sets it) --- */
 body.theme-ocean .ad-card.glass,
+body.theme-ocean .kpi-card,
 body.theme-ocean .kpi-dash,
 body.theme-ocean .head-strip{
   background:var(--gl-panel);
@@ -311,6 +344,7 @@ body.theme-ocean .head-strip{
 body.theme-ocean .head-strip{background:var(--gl-panel)!important;border-color:var(--gl-border)!important;}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
   body.theme-ocean .ad-card.glass,
+  body.theme-ocean .kpi-card,
   body.theme-ocean .kpi-dash,
   body.theme-ocean .head-strip{background:rgba(7,38,62,.92);}
 }
@@ -374,6 +408,14 @@ body.theme-ocean .filter-panel{
 .seg a.on{background:var(--gl-accent);color:#052b30;}
 /* --- Timeline visible date-range label --- */
 .tl-range{font-size:.78rem;font-weight:700;color:var(--gl-accent);background:rgba(45,212,191,.14);border:1px solid rgba(45,212,191,.4);border-radius:50px;padding:.2rem .7rem;white-space:nowrap;}
+/* Per-card analytics filter head (timeline / revenue / occupancy) */
+.ana-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:.5rem 1rem;margin-bottom:.7rem;}
+.ana-title{display:flex;flex-direction:column;gap:.12rem;min-width:0;}
+.ana-sub{font-size:.75rem;color:var(--gl-muted,#9fb3b8);line-height:1.35;}
+.ana-filter{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;}
+.ana-flabel{font-size:.64rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--gl-muted,#9fb3b8);}
+@media (max-width:575.98px){.ana-head{flex-direction:column;align-items:stretch;}.ana-filter{justify-content:flex-start;}}
+body:not(.theme-ocean) .ana-sub,body:not(.theme-ocean) .ana-flabel{color:#6b7a8d;}
 
 /* ---- Rail geometry ------------------------------------------------------
    The sidebar is a FLOATING card (left:var(--rail-inset), width:var(--rail-w)),
@@ -433,3 +475,145 @@ body.theme-ocean .filter-panel{
    dropup/padding would only patch the last one and break on any row count. */
 .book-table .table-responsive{overflow:visible;}
 @media(max-width:860px){.book-table .table-responsive{overflow-x:auto;}}
+
+/* ============================================================
+   CPSC-style KPI cards (v0.14)
+   Concept borrowed: centered icon + label + value, quiet foot line,
+   hover lift. Palette and glass stay EAV (ocean / cyan / wood).
+   Markup: .kpi-card > .kpi-main(.kpi-badge + .kpi-text) + .kpi-foot
+   ============================================================ */
+.kpi-card{
+  position:relative;height:100%;min-height:154px;border-radius:1.2rem;
+  padding:1.1rem 1rem 1rem;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:.55rem;text-align:center;
+  overflow:hidden;transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease;
+}
+.kpi-card::after{
+  content:"";position:absolute;left:12%;right:12%;bottom:0;height:2px;
+  background:linear-gradient(90deg,transparent,rgba(45,212,191,.75),transparent);
+  opacity:0;transition:opacity .2s ease;
+}
+.kpi-card.has-link{cursor:pointer;}
+.kpi-card.has-link:hover{transform:translateY(-3px);}
+.kpi-card.has-link:hover::after{opacity:1;}
+.kpi-main{display:flex;align-items:center;justify-content:center;gap:.85rem;min-width:0;max-width:100%;}
+.kpi-badge{
+  width:46px;height:46px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;
+  flex:0 0 auto;border:1px solid rgba(14,107,168,.45);background:rgba(14,107,168,.22);color:#a7dcf7;
+}
+.kpi-badge .kpi-icon{width:23px;height:23px;}
+.kpi-badge.tone-green{border-color:rgba(30,142,90,.45);background:rgba(30,142,90,.22);color:#9ce4bd;}
+.kpi-badge.tone-wood{border-color:rgba(200,169,126,.5);background:rgba(200,169,126,.18);color:#f2d9ae;}
+.kpi-badge.tone-cyan{border-color:rgba(45,212,191,.45);background:rgba(45,212,191,.16);color:#a5f3e8;}
+.kpi-text{display:flex;flex-direction:column;gap:.12rem;min-width:0;align-items:center;}
+.kpi-title{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.14em;color:var(--gl-muted,#9fb3b8);line-height:1.3;}
+.kpi-value{
+  font-family:Georgia,serif;font-weight:700;font-size:2.05rem;
+  line-height:1.08;color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.kpi-value-money{font-size:1.58rem;}
+.kpi-foot{font-size:.77rem;color:var(--gl-muted,#9fb3b8);line-height:1.4;max-width:100%;}
+.kpi-go{display:inline-block;margin-left:.35rem;color:var(--gl-wood,#C8A97E);font-weight:700;white-space:nowrap;}
+.kpi-delta{font-weight:700;white-space:nowrap;}
+.kpi-delta.up{color:#9ce4bd;}
+.kpi-delta.down{color:#ffb3b3;}
+/* Light-surface safety (if a KPI is ever used outside the ocean shell) */
+body:not(.theme-ocean) .kpi-card{background:#fff;border:1px solid #e0e8ef;box-shadow:0 4px 15px rgba(0,0,0,.05);}
+body:not(.theme-ocean) .kpi-value{color:#1a2a3a;}
+body:not(.theme-ocean) .kpi-title,body:not(.theme-ocean) .kpi-foot{color:#5b6b7a;}
+/* Narrow screens: 2-up cards are ~150px wide, so shrink the badge/value pair */
+@media (max-width:575.98px){
+  .kpi-card{padding:.85rem .65rem;min-height:140px;}
+  .kpi-main{gap:.5rem;}
+  .kpi-badge{width:38px;height:38px;border-radius:10px;}
+  .kpi-badge .kpi-icon{width:19px;height:19px;}
+  .kpi-value{font-size:1.7rem;}
+  .kpi-value-money{font-size:1.15rem;}
+  .kpi-title{letter-spacing:.09em;}
+}
+/* Report page rhythm — keeps the KPI strip clear of the header and the card grid */
+.report-page > .row:first-child{margin-top:.2rem;margin-bottom:1.35rem!important;}
+.report-page > h5.serif{margin:.15rem 0 .8rem;}
+
+/* ============================================================
+   Modal speed + entrance (v0.14)
+   Bootstrap's 300ms fade plus dozens of backdrop-filter cards made
+   create-record modals feel sticky. While a modal is open the frosted
+   layers pause (opaque fallback); the dialog gets a short pop-in.
+   ============================================================ */
+.modal.fade .modal-dialog{transition:transform .15s ease-out,opacity .15s ease-out;opacity:0;}
+.modal.show .modal-dialog{opacity:1;transform:none;animation:eavModalIn .2s cubic-bezier(.22,.9,.32,1.12);}
+@keyframes eavModalIn{
+  from{opacity:0;transform:translateY(14px) scale(.965);}
+  to{opacity:1;transform:none;}
+}
+.modal-backdrop.fade{transition:opacity .13s linear;}
+body.modal-open .ad-card.glass,
+body.modal-open .kpi-card,
+body.modal-open .head-strip{
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+  background:rgba(7,38,62,.94)!important;
+}
+body.modal-open .ad-card.glass,
+body.modal-open .kpi-card,
+body.modal-open .ad-card,
+body.modal-open .btn-act{transition:none;}
+@media (prefers-reduced-motion:reduce){
+  .modal.show .modal-dialog{animation:none;}
+  .kpi-card,.kpi-card.has-link:hover{transform:none;transition:none;}
+}
+
+/* ============================================================
+   Stacking audit (v0.14)
+   - Toolbar/filter already sit at z30/z600; keep them above cards.
+   - Any card that owns a row dropdown paints above plain cards so the
+     menu cannot slip behind the next card. Toolbars stay above it.
+   - Pop-out panels and dropdown items get a final explicit layer.
+   ============================================================ */
+.ad-card:has(.dropdown-menu):not(.tool-card){position:relative;z-index:25;}
+.dropdown-menu{z-index:1200;}
+.notif-panel,.filter-panel{z-index:650;}
+body.modal-open .notif-panel,body.modal-open .filter-panel{display:none!important;}
+
+/* ============================================================
+   Booking register grid (v0.15.2)
+   One scroll pane: sticky header (vertical) + frozen Client/Guest
+   columns (horizontal). Rows are solid inside the pane so the frozen
+   columns never show content sliding underneath.
+   ============================================================ */
+.bookings-grid .table-responsive{overflow:auto;max-height:max(340px,calc(100vh - 310px));scrollbar-width:thin;}
+.bookings-grid .table-responsive::-webkit-scrollbar{width:10px;height:10px;}
+.bookings-grid .table-responsive::-webkit-scrollbar-thumb{background:rgba(45,212,191,.35);border-radius:8px;}
+.bookings-grid .table-responsive::-webkit-scrollbar-track{background:rgba(255,255,255,.06);}
+.bookings-grid table{min-width:1460px;}
+.bookings-grid th,.bookings-grid td{text-align:left!important;vertical-align:middle;white-space:nowrap;}
+.bookings-grid thead th{white-space:nowrap;}
+.bookings-grid .c-client,.bookings-grid .c-guest{position:sticky;z-index:4;}
+.bookings-grid .c-client{left:0;width:118px;min-width:118px;max-width:118px;}
+.bookings-grid .c-guest{left:118px;min-width:250px;box-shadow:10px 0 14px -10px rgba(0,0,0,.65);}
+.bookings-grid thead .c-client,.bookings-grid thead .c-guest{z-index:9;}
+.client-no{font-size:.8rem;letter-spacing:.02em;white-space:nowrap;}
+.pay-mini{font-size:.74rem;font-weight:700;letter-spacing:.02em;margin-top:.1rem;}
+.pay-mini.ok{color:#7de8a8;}
+.pay-mini.part{color:#ffd88a;}
+.pay-mini.unpaid{color:#9fb3b8;}
+.daterange{white-space:nowrap;font-size:.84rem;}
+.bookings-grid .guest-cell small{display:block;}
+/* Ocean shell: solid rows inside the scroll pane (frost stays on the card edge) */
+body.theme-ocean .bookings-grid thead th{background:#0a3d60;color:#fff;}
+body.theme-ocean .bookings-grid tbody td{background:#0b2c42;border-bottom:1px solid rgba(255,255,255,.12);color:#eef5f5;}
+body.theme-ocean .bookings-grid tbody tr:hover td{background:#123a54;}
+body.theme-ocean .bookings-grid .c-guest{box-shadow:10px 0 14px -10px rgba(0,0,0,.75);}
+/* New action tints */
+.btn-act.a-in:hover{background:#d4edda;border-color:#28a745;color:#155724;}
+.btn-act.a-out2:hover{background:#fff8e1;border-color:#ffc107;color:#6d4c00;}
+.btn-act.a-refund:hover{background:#f8d7da;border-color:#dc3545;color:#721c24;}
+.btn-act.a-flag:hover{background:#e1f3fe;border-color:#53c5f1;color:#0277bd;}
+
+/* Instant, readable hover helper (replaces the tiny native title tooltip) */
+.eav-tip{position:fixed;z-index:12000;max-width:270px;padding:.5rem .75rem;border-radius:.55rem;
+  background:#0b2b40;color:#fff;font-size:.85rem;font-weight:600;line-height:1.35;letter-spacing:.01em;
+  border:1px solid rgba(45,212,191,.5);box-shadow:0 12px 30px rgba(0,0,0,.5);
+  opacity:0;transform:translateY(4px);transition:opacity .12s ease,transform .12s ease;pointer-events:none;}
+.eav-tip.on{opacity:1;transform:none;}
+
