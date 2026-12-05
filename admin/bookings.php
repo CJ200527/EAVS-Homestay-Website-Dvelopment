@@ -1,4 +1,4 @@
-<?php require 'auth.php'; require '../config/db.php'; require '../config/helpers.php'; require '../config/money.php'; require 'layout.php';
+<?php require_once 'auth.php'; require_once '../config/db.php'; require_once '../config/helpers.php'; require_once '../config/money.php'; require_once 'layout.php';
 $actor = $_SESSION['admin'] ?? 'admin';
 money_expire_stale_holds($conn);
 $msg='';
@@ -91,7 +91,7 @@ if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['new_booking'])){
   elseif(!$proof)$msg=$pErr ?: 'Attach a photo of the payment as evidence.';
   else {
     $total=nights_between($ci,$co)*(float)$rm['price_per_night'];
-    $fee=RESERVATION_FEE;
+    $fee=policy_fee();
     $payNow=($ptype==='Advance')?min($fee,$total):$total;
     $conn->begin_transaction();
     $lock=$conn->prepare('SELECT id FROM rooms WHERE id=? FOR UPDATE'); $lock->bind_param('i',$room_id);
@@ -146,7 +146,7 @@ $st=$conn->prepare($sql); if($types){$st->bind_param($types,...$params);} $st->e
 $rows=$st->get_result()->fetch_all(MYSQLI_ASSOC);
 $rooms=$conn->query("SELECT id,room_name FROM rooms ORDER BY id")->fetch_all(MYSQLI_ASSOC);
 $activeRooms=$conn->query("SELECT id,room_name FROM rooms WHERE status='active' ORDER BY id")->fetch_all(MYSQLI_ASSOC);
-admin_shell_open('Booking','book',false,true,'ocean');
+admin_shell_open('Booking','book',false,false,'paper');
 admin_strip('Booking','Manage reservations', '');
 
 // KPIs (global pipeline — ignore search/filter)
@@ -163,17 +163,21 @@ $kPaidN=(int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE payment_status=
 $kTot=(int)$conn->query("SELECT COUNT(*) c FROM bookings")->fetch_assoc()['c'];
 $kBySt=$conn->query("SELECT booking_status s,COUNT(*) c FROM bookings GROUP BY booking_status")->fetch_all(MYSQLI_ASSOC);
 $kStParts=[]; foreach($kBySt as $r)$kStParts[]=(int)$r['c'].' '.$r['s'];
+$kMap=[]; foreach($kBySt as $r)$kMap[$r['s']]=(int)$r['c'];
+$chipUrl=function($v) use ($q,$rm){
+  return 'bookings.php?filter='.$v.($q!==''?'&q='.urlencode($q):'').($rm>0?'&room='.$rm:'');
+};
 ?>
 <div class="row g-3 mb-3">
   <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
     <div class="kpi-main"><span class="kpi-badge tone-cyan"><svg class="kpi-icon"><use href="#k-inbox"/></svg></span>
-      <div class="kpi-text"><div class="kpi-title">Arriving Today</div><div class="kpi-value"><?php echo $kArriving; ?></div></div></div>
+      <div class="kpi-text"><div class="kpi-title">Arriving Today</div><div class="kpi-value" data-count="<?php echo $kArriving; ?>"><?php echo $kArriving; ?></div></div></div>
     <div class="kpi-foot"><?php echo $kConfirmed; ?> confirmed &amp; upcoming<span class="kpi-go">View →</span></div>
     <a class="stretched-link" href="bookings.php?filter=Confirmed" aria-label="View confirmed bookings"></a>
   </div></div>
   <div class="col-6 col-xl-3"><div class="kpi-card glass">
     <div class="kpi-main"><span class="kpi-badge tone-green"><svg class="kpi-icon"><use href="#i-bell"/></svg></span>
-      <div class="kpi-text"><div class="kpi-title">Today's Movements</div><div class="kpi-value"><?php echo $kMove; ?></div></div></div>
+      <div class="kpi-text"><div class="kpi-title">Today's Movements</div><div class="kpi-value" data-count="<?php echo $kMove; ?>"><?php echo $kMove; ?></div></div></div>
     <div class="kpi-foot"><?php echo $kIn; ?> arrivals · <?php echo $kOut; ?> departures</div>
   </div></div>
   <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
@@ -184,13 +188,20 @@ $kStParts=[]; foreach($kBySt as $r)$kStParts[]=(int)$r['c'].' '.$r['s'];
   </div></div>
   <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
     <div class="kpi-main"><span class="kpi-badge"><svg class="kpi-icon"><use href="#i-book"/></svg></span>
-      <div class="kpi-text"><div class="kpi-title">Total Bookings</div><div class="kpi-value"><?php echo $kTot; ?></div></div></div>
+      <div class="kpi-text"><div class="kpi-title">Total Bookings</div><div class="kpi-value" data-count="<?php echo $kTot; ?>"><?php echo $kTot; ?></div></div></div>
     <div class="kpi-foot"><?php echo esc(implode(' · ',$kStParts)); ?><span class="kpi-go">View all →</span></div>
     <a class="stretched-link" href="bookings.php" aria-label="View all bookings"></a>
   </div></div>
 </div>
-<?php if($msg): ?><div class="alert alert-danger"><?php echo esc($msg); ?></div><?php endif; ?>
-<div class="ad-card glass tool-card"><div class="toolbelt">
+<?php echo toast_script($msg, 'error'); ?>
+<div class="ad-card glass tool-card book-toolbar">
+<div class="status-chips" aria-label="Filter by status">
+<?php $chips=['all'=>'All','verify'=>'To verify','Confirmed'=>'Confirmed','CheckedIn'=>'Checked in','CheckedOut'=>'Checked out','Completed'=>'Completed','Declined'=>'Declined'];
+foreach($chips as $v=>$lbl): $cnt=$v==='all'?$kTot:($v==='verify'?$kVerify:($kMap[$v]??0)); ?>
+<a class="status-chip<?php echo $f===$v?' on':''; ?>" href="<?php echo esc($chipUrl($v)); ?>"><?php echo $lbl; ?><b><?php echo $cnt; ?></b></a>
+<?php endforeach; ?>
+</div>
+<div class="toolbelt">
   <form method="get" data-toast-form class="tool-left">
     <input name="q" class="form-control" placeholder="Search guest / phone" value="<?php echo esc($q); ?>">
     <input type="hidden" name="filter" value="<?php echo esc($f); ?>"><input type="hidden" name="room" value="<?php echo $rm; ?>">
@@ -214,32 +225,52 @@ $kStParts=[]; foreach($kBySt as $r)$kStParts[]=(int)$r['c'].' '.$r['s'];
       <div class="col-6"><a href="bookings.php" class="btn btn-secondary w-100">Reset</a></div>
     </form></div>
   </div>
-  <button class="btn btn-ocean" data-bs-toggle="modal" data-bs-target="#newBook"><svg class="nav-ic"><use href="#i-plus"/></svg> New booking</button>
+  <button class="btn btn-eav-cta" data-bs-toggle="modal" data-bs-target="#newBook"><svg class="nav-ic"><use href="#i-plus"/></svg> New booking</button>
   </div>
 </div></div>
 
 <!-- Walk-in booking: money is received at the desk, so it is verified immediately. -->
-<div class="modal fade" id="newBook" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
-<div class="modal-header"><h5 class="modal-title serif">New walk-in booking</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
-<form method="post" enctype="multipart/form-data"><div class="modal-body row g-2">
+<div class="modal fade" id="newBook" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable eavm"><div class="modal-content">
+<div class="modal-header eavm-head">
+  <span class="eavm-head__ic" aria-hidden="true"><svg class="nav-ic"><use href="#i-book"/></svg></span>
+  <div class="eavm-head__text">
+    <span class="eavm-eyebrow">Booking desk</span>
+    <h5 class="modal-title serif">New walk-in booking</h5>
+    <p class="eavm-sub">For a guest already at the homestay — the payment is received and verified at the desk.</p>
+  </div>
+  <button class="btn-close" data-bs-dismiss="modal" type="button" aria-label="Close"></button>
+</div>
+<form method="post" enctype="multipart/form-data"><div class="modal-body eavm-body">
 <input type="hidden" name="new_booking" value="1">
-<div class="col-md-6"><label class="form-label">Room</label><select name="room_id" class="form-select"><?php foreach($activeRooms as $r): ?><option value="<?php echo $r['id']; ?>"><?php echo esc($r['room_name']); ?></option><?php endforeach; ?></select></div>
-<div class="col-md-3"><label class="form-label">Check-in</label><input type="date" name="check_in" class="form-control" required value="<?php echo date('Y-m-d'); ?>"></div>
-<div class="col-md-3"><label class="form-label">Check-out</label><input type="date" name="check_out" class="form-control" required value="<?php echo date('Y-m-d',strtotime('+1 day')); ?>"></div>
-<div class="col-md-4"><label class="form-label">Guest name</label><input name="guest_name" class="form-control" required></div>
-<div class="col-md-4"><label class="form-label">Phone</label><input name="phone" class="form-control" required></div>
-<div class="col-md-4"><label class="form-label">Guests</label><input type="number" name="num_guests" class="form-control" min="1" max="12" value="2" required></div>
-<div class="col-md-4"><label class="form-label">Payment</label><select name="payment_type" class="form-select"><option>Advance</option><option>Full</option></select></div>
-<div class="col-md-4"><label class="form-label">Method</label><select name="payment_method" class="form-select"><option>Cash</option><option>GCash</option><option>Maya</option><option>Bank</option></select></div>
-<div class="col-md-12"><label class="form-label">Payment proof <span class="text-danger">*</span></label><input type="file" name="walkin_proof" accept="image/*" class="form-control" required>
-  <small class="text-muted">Money is handed over at the desk, so the proof is required for every method. jpg/png/webp, up to 50MB.</small></div>
-</div><div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button class="btn btn-ocean">Create &amp; verify payment</button></div></form>
+<section class="eavm-sec">
+  <div class="eavm-sec__head"><h6 class="eavm-sec__title">Stay</h6><p class="eavm-sec__hint">Room and dates are reserved as soon as you save.</p></div>
+  <div class="eavm-grid">
+    <div class="eavm-field span-6"><label class="form-label" for="nb_room">Room</label><select id="nb_room" name="room_id" class="form-select"><?php foreach($activeRooms as $r): ?><option value="<?php echo $r['id']; ?>"><?php echo esc($r['room_name']); ?></option><?php endforeach; ?></select></div>
+    <div class="eavm-field span-3"><label class="form-label" for="nb_ci">Check-in</label><input id="nb_ci" type="date" name="check_in" class="form-control" required value="<?php echo date('Y-m-d'); ?>"></div>
+    <div class="eavm-field span-3"><label class="form-label" for="nb_co">Check-out</label><input id="nb_co" type="date" name="check_out" class="form-control" required value="<?php echo date('Y-m-d',strtotime('+1 day')); ?>"></div>
+    <div class="eavm-field span-4"><label class="form-label" for="nb_guest">Guest name</label><input id="nb_guest" name="guest_name" class="form-control" required></div>
+    <div class="eavm-field span-4"><label class="form-label" for="nb_phone">Phone</label><input id="nb_phone" name="phone" class="form-control" required inputmode="tel"></div>
+    <div class="eavm-field span-4"><label class="form-label" for="nb_guests">Guests</label><input id="nb_guests" type="number" name="num_guests" class="form-control" min="1" max="12" value="2" required></div>
+  </div>
+</section>
+<section class="eavm-sec">
+  <div class="eavm-sec__head"><h6 class="eavm-sec__title">Payment</h6><p class="eavm-sec__hint">Cash or digital — proof is required for every method.</p></div>
+  <div class="eavm-grid">
+    <div class="eavm-field span-6"><label class="form-label" for="nb_ptype">Payment</label><select id="nb_ptype" name="payment_type" class="form-select"><option>Advance</option><option>Full</option></select></div>
+    <div class="eavm-field span-6"><label class="form-label" for="nb_pmethod">Method</label><select id="nb_pmethod" name="payment_method" class="form-select"><option>Cash</option><option>GCash</option><option>Maya</option><option>Bank</option></select></div>
+    <div class="eavm-field span-12 eavm-field--file"><label class="form-label" for="nb_proof">Payment proof</label><input id="nb_proof" type="file" name="walkin_proof" accept="image/*" class="form-control" required><small class="eavm-hint">jpg / png / webp, up to 50MB. Kept with the booking for the money history.</small></div>
+  </div>
+</section>
+</div><div class="modal-footer eavm-foot">
+  <p class="eavm-foot__note">Saving marks the payment <b>verified</b> and blocks the dates.</p>
+  <div class="eavm-actions"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button class="btn btn-ocean">Create &amp; verify payment</button></div>
+</div></form>
 </div></div></div>
 
 <div class="ad-card glass book-table bookings-grid"><div class="table-responsive"><table class="table table-sm align-middle book-table">
 <thead><tr><th class="c-client">Client Number</th><th class="c-guest">Guest</th><th>Room</th><th>Dates / Duration</th><th>Pay</th><th>Total</th><th>Proof</th><th>Status</th><th>Actions</th></tr></thead>
 <tbody>
-<?php if(!$rows): ?><tr><td colspan="9" class="text-muted">No bookings match.</td></tr><?php endif; ?>
+<?php if(!$rows): ?><tr><td colspan="9" class="empty-cell"><div class="empty-state"><svg class="empty-ic"><use href="#i-book"/></svg><b>No bookings match</b><span>Try a different status, room, or search term.</span><a href="bookings.php">Clear filters</a></div></td></tr><?php endif; ?>
 <?php foreach($rows as $b): $nn=nights_between($b['check_in'],$b['check_out']);
   $balance=money_balance($b); $verified=money_is_verified($b); $holdTxt=money_hold_text($b);
   $clientNo='Client-'.str_pad((string)$b['id'],3,'0',STR_PAD_LEFT);
@@ -247,15 +278,17 @@ $kStParts=[]; foreach($kBySt as $r)$kStParts[]=(int)$r['c'].' '.$r['s'];
 <tr>
 <td class="c-client"><b class="client-no"><?php echo $clientNo; ?></b></td>
 <td class="c-guest">
-  <b><?php echo esc($b['guest_name']); ?></b>
-  <div class="pay-mini <?php echo $payCls; ?>"><?php echo esc($b['payment_status']); ?> | <?php echo esc($b['payment_method']); ?></div>
-  <small class="text-muted"><?php echo esc($b['phone']); ?></small>
+  <div class="guest-cell"><span class="guest-av"><?php echo esc(strtoupper(substr($b['guest_name'],0,1))); ?></span><div>
+    <b><?php echo esc($b['guest_name']); ?></b>
+    <div class="pay-mini <?php echo $payCls; ?>"><?php echo esc($b['payment_status']); ?> | <?php echo esc($b['payment_method']); ?></div>
+    <small class="text-muted"><?php echo esc($b['phone']); ?></small>
+  </div></div>
 </td>
 <td><?php echo esc($b['room_name']); ?></td>
-<td><span class="daterange"><?php echo date('M j, Y',strtotime($b['check_in'])); ?> - <?php echo date('M j, Y',strtotime($b['check_out'])); ?></span><br><span class="nights-chip"><?php echo $nn; ?> | Night<?php echo $nn===1?'':'s'; ?></span></td>
+<td><span class="daterange"><?php echo fmt_d($b['check_in']); ?> - <?php echo fmt_d($b['check_out']); ?></span><br><span class="nights-chip"><?php echo $nn; ?> | Night<?php echo $nn===1?'':'s'; ?></span></td>
 <td><?php echo esc($b['payment_type']); ?></td>
 <td><b><?php echo peso($b['total_amount']); ?></b><?php if($balance>0): ?><br><small class="text-muted">Balance <?php echo peso($balance); ?></small><?php endif; ?></td>
-<td><?php if($b['proof_image']): ?><a href="../<?php echo esc($b['proof_image']); ?>" target="_blank" class="proof-thumb"><img src="../<?php echo esc($b['proof_image']); ?>" alt="proof" loading="lazy" decoding="async"></a><?php else: ?><small class="text-muted">No proof yet</small><?php endif; ?></td>
+<td><?php if($b['proof_image']): ?><a href="../<?php echo esc($b['proof_image']); ?>" target="_blank" rel="noopener" data-img-pop data-img-caption="Proof of payment · <?php echo esc($b['guest_name']); ?>" class="proof-thumb"><img src="../<?php echo esc($b['proof_image']); ?>" alt="proof" loading="lazy" decoding="async"></a><?php else: ?><small class="text-muted">No proof yet</small><?php endif; ?></td>
 <td><?php echo status_badge($b['booking_status']); ?>
   <?php if(!$verified && $b['booking_status']==='Confirmed'): ?><br><?php echo status_badge('Awaiting verification'); ?>
     <?php if($holdTxt): ?><br><small class="text-muted"><?php echo esc($holdTxt); ?></small><?php endif; ?>
@@ -299,7 +332,7 @@ $kStParts=[]; foreach($kBySt as $r)$kStParts[]=(int)$r['c'].' '.$r['s'];
 <form method="post" enctype="multipart/form-data"><div class="modal-body">
 <input type="hidden" name="record_payment" value="<?php echo $b['id']; ?>">
 <p class="small text-muted"><?php echo esc($b['guest_name']); ?> · balance <b><?php echo peso($balance); ?></b> of <?php echo peso($b['total_amount']); ?>.
-<?php if(!$verified && !empty($b['hold_expires_at'])): ?><br>Dates are held until <b><?php echo date('M j, g:i A',strtotime($b['hold_expires_at'])); ?></b>.<?php endif; ?></p>
+<?php if(!$verified && !empty($b['hold_expires_at'])): ?><br>Dates are held until <b><?php echo fmt_dt($b['hold_expires_at']); ?></b>.<?php endif; ?></p>
 <div class="row g-2">
 <div class="col-md-6"><label class="form-label">Amount received</label><input type="number" name="amount" step="0.01" min="1" max="<?php echo $balance; ?>" value="<?php echo $balance; ?>" class="form-control" required></div>
 <div class="col-md-6"><label class="form-label">Method</label><select name="method" class="form-select"><?php foreach(['Cash','GCash','Maya','Bank'] as $m): ?><option <?php echo $b['payment_method']===$m?'selected':''; ?>><?php echo $m; ?></option><?php endforeach; ?></select></div>
@@ -318,9 +351,9 @@ $kStParts=[]; foreach($kBySt as $r)$kStParts[]=(int)$r['c'].' '.$r['s'];
 <div class="modal-header"><h5 class="modal-title serif">Cancel #<?php echo $b['id']; ?></h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
 <form method="post"><div class="modal-body">
 <input type="hidden" name="cancel_booking" value="<?php echo $b['id']; ?>">
-<div class="alert alert-warning small mb-3">Paid so far <b><?php echo peso($b['amount_paid']); ?></b>. A guest cancellation keeps the ₱<?php echo number_format(RESERVATION_FEE,0); ?> reservation fee; a homestay cancellation refunds everything paid.</div>
+<div class="alert alert-warning small mb-3">Paid so far <b><?php echo peso($b['amount_paid']); ?></b>. A guest cancellation keeps the ₱<?php echo number_format((float)$b['reservation_fee'],0); ?> reservation fee; a homestay cancellation refunds everything paid.</div>
 <label class="form-label">Who cancelled?</label>
-<div class="form-check"><input class="form-check-input" type="radio" name="cancel_reason" value="guest" id="crg<?php echo $b['id']; ?>" checked><label class="form-check-label" for="crg<?php echo $b['id']; ?>">Guest requested cancellation — refund <b><?php echo peso(refundable_on_cancel($b['total_amount'],$b['amount_paid'])); ?></b> (fee retained)</label></div>
+<div class="form-check"><input class="form-check-input" type="radio" name="cancel_reason" value="guest" id="crg<?php echo $b['id']; ?>" checked><label class="form-check-label" for="crg<?php echo $b['id']; ?>">Guest requested cancellation — refund <b><?php echo peso(refundable_on_cancel($b['total_amount'],$b['amount_paid'],$b['reservation_fee'])); ?></b> (fee retained)</label></div>
 <div class="form-check mb-2"><input class="form-check-input" type="radio" name="cancel_reason" value="homestay" id="crh<?php echo $b['id']; ?>"><label class="form-check-label" for="crh<?php echo $b['id']; ?>">Homestay cancelled — refund <b><?php echo peso($b['amount_paid']); ?></b> (full)</label></div>
 <?php if(!is_owner()): ?><div class="alert alert-secondary small">Only the owner can issue a refund. If this cancellation needs money returned, ask the owner to sign in.</div><?php endif; ?>
 <div class="row g-2">
@@ -342,7 +375,7 @@ $kStParts=[]; foreach($kBySt as $r)$kStParts[]=(int)$r['c'].' '.$r['s'];
 <div class="modal-body"><p><b><?php echo esc($b['guest_name']); ?></b> (<?php echo (int)$b['num_guests']; ?>) — <?php echo esc($b['phone']); ?></p>
 <p><?php echo esc($b['room_name']); ?>: <?php echo esc($b['check_in']); ?> → <?php echo esc($b['check_out']); ?> (<?php echo $nn; ?> nights)</p>
 <p>Total <?php echo peso($b['total_amount']); ?> · reservation fee (non-refundable) <?php echo peso($b['reservation_fee']); ?> · paid <?php echo peso($b['amount_paid']); ?> · balance <?php echo peso($balance); ?></p>
-<p>Refundable if the guest cancels now: <b><?php echo peso(refundable_on_cancel($b['total_amount'],$b['amount_paid'])); ?></b> (fee is never refunded)</p>
+<p>Refundable if the guest cancels now: <b><?php echo peso(refundable_on_cancel($b['total_amount'],$b['amount_paid'],$b['reservation_fee'])); ?></b> (fee is never refunded)</p>
 <p><?php echo esc($b['payment_type']); ?> via <?php echo esc($b['payment_method']); ?> • <?php echo status_badge($b['payment_status']); ?> • <?php echo status_badge($b['booking_status']); ?><?php echo $verified?'':' '.status_badge('Awaiting verification'); ?></p>
 <?php if($b['proof_image']): ?><img src="../<?php echo esc($b['proof_image']); ?>" class="w-100 mb-3" style="border-radius:8px" loading="lazy" decoding="async"><?php endif; ?>
 <h6 class="serif mt-3">History</h6>
@@ -355,8 +388,8 @@ $kStParts=[]; foreach($kBySt as $r)$kStParts[]=(int)$r['c'].' '.$r['s'];
       <b><?php echo ucfirst($e['kind']); ?><?php if($amt!=0): ?> <span class="<?php echo $isPay?'text-success':'text-danger'; ?>"><?php echo $isPay?'+':'−'; ?><?php echo peso(abs($amt)); ?></span><?php endif; ?></b>
       <?php if($e['method']||$e['reference']): ?><small class="text-muted"> · <?php echo esc(trim(($e['method']??'').' '.($e['reference']?'ref '.$e['reference']:''))); ?></small><?php endif; ?>
       <?php if($e['note']): ?><div class="small"><?php echo esc($e['note']); ?></div><?php endif; ?>
-      <small class="text-muted"><?php echo date('M j, Y g:i A',strtotime($e['created_at'])); ?> · <?php echo esc($e['actor'] ?: 'system'); ?></small>
-      <?php if($e['proof_image']): ?> · <a href="../<?php echo esc($e['proof_image']); ?>" target="_blank" class="small">proof</a><?php endif; ?>
+      <small class="text-muted"><?php echo fmt_dt($e['created_at']); ?> · <?php echo esc($e['actor'] ?: 'system'); ?></small>
+      <?php if($e['proof_image']): ?> · <a href="../<?php echo esc($e['proof_image']); ?>" target="_blank" rel="noopener" data-img-pop data-img-caption="Proof of payment" class="small">proof</a><?php endif; ?>
     </div>
   </div>
 <?php endforeach; ?>
@@ -365,16 +398,32 @@ $kStParts=[]; foreach($kBySt as $r)$kStParts[]=(int)$r['c'].' '.$r['s'];
 
 <?php if($b['booking_status']!=='Declined'): ?>
 <!-- Edit: dates & guests only -->
-<div class="modal fade" id="e<?php echo $b['id']; ?>" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
-<div class="modal-header"><h5 class="modal-title serif">Edit #<?php echo $b['id']; ?></h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
-<form method="post"><div class="modal-body">
+<div class="modal fade" id="e<?php echo $b['id']; ?>" tabindex="-1"><div class="modal-dialog modal-dialog-centered eavm eavm-sm"><div class="modal-content">
+<div class="modal-header eavm-head">
+  <span class="eavm-head__ic" aria-hidden="true"><svg class="nav-ic"><use href="#a-edit"/></svg></span>
+  <div class="eavm-head__text">
+    <span class="eavm-eyebrow">Booking #<?php echo $b['id']; ?></span>
+    <h5 class="modal-title serif">Edit booking</h5>
+    <p class="eavm-sub"><?php echo esc($b['guest_name']); ?> — dates and guests only; money is handled separately.</p>
+  </div>
+  <button class="btn-close" data-bs-dismiss="modal" type="button" aria-label="Close"></button>
+</div>
+<form method="post"><div class="modal-body eavm-body">
 <input type="hidden" name="edit_id" value="<?php echo $b['id']; ?>">
-<label class="form-label">Check-in</label><input type="date" name="check_in" class="form-control" value="<?php echo esc($b['check_in']); ?>" required>
-<label class="form-label mt-2">Check-out</label><input type="date" name="check_out" class="form-control" value="<?php echo esc($b['check_out']); ?>" required>
-<label class="form-label mt-2">Guests</label><input type="number" name="num_guests" class="form-control" min="1" max="12" value="<?php echo (int)$b['num_guests']; ?>" required>
-<label class="form-label mt-2">Payment intent</label><select name="payment_type" class="form-select"><?php foreach(['Advance','Full'] as $o): ?><option <?php echo $b['payment_type']===$o?'selected':''; ?>><?php echo $o; ?></option><?php endforeach; ?></select>
-<div class="alert alert-secondary small mt-3 mb-0">Money is not edited here. Use <b>Record payment</b> or <b>Cancel &amp; refund</b> so every peso stays in the history.</div>
-</div><div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button class="btn btn-ocean">Save</button></div></form>
+<section class="eavm-sec">
+  <div class="eavm-sec__head"><h6 class="eavm-sec__title">Stay</h6><p class="eavm-sec__hint">Moving dates re-checks availability for this room.</p></div>
+  <div class="eavm-grid">
+    <div class="eavm-field span-6"><label class="form-label" for="eb_ci<?php echo $b['id']; ?>">Check-in</label><input id="eb_ci<?php echo $b['id']; ?>" type="date" name="check_in" class="form-control" value="<?php echo esc($b['check_in']); ?>" required></div>
+    <div class="eavm-field span-6"><label class="form-label" for="eb_co<?php echo $b['id']; ?>">Check-out</label><input id="eb_co<?php echo $b['id']; ?>" type="date" name="check_out" class="form-control" value="<?php echo esc($b['check_out']); ?>" required></div>
+    <div class="eavm-field span-6"><label class="form-label" for="eb_guests<?php echo $b['id']; ?>">Guests</label><input id="eb_guests<?php echo $b['id']; ?>" type="number" name="num_guests" class="form-control" min="1" max="12" value="<?php echo (int)$b['num_guests']; ?>" required></div>
+    <div class="eavm-field span-6"><label class="form-label" for="eb_pt<?php echo $b['id']; ?>">Payment intent</label><select id="eb_pt<?php echo $b['id']; ?>" name="payment_type" class="form-select"><?php foreach(['Advance','Full'] as $o): ?><option <?php echo $b['payment_type']===$o?'selected':''; ?>><?php echo $o; ?></option><?php endforeach; ?></select></div>
+    <div class="eavm-field span-12"><p class="eavm-note">Money is not edited here. Use <b>Record payment</b> or <b>Cancel &amp; refund</b> so every peso stays in the history.</p></div>
+  </div>
+</section>
+</div><div class="modal-footer eavm-foot">
+  <p class="eavm-foot__note">Availability is re-checked before saving.</p>
+  <div class="eavm-actions"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button class="btn btn-ocean">Save</button></div>
+</div></form>
 </div></div></div>
 <?php endif; ?>
 </td></tr>

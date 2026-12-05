@@ -3,6 +3,34 @@ function openAdminCurtain(){const c=document.getElementById('adminCurtain');if(!
 function closeAdminCurtain(){const c=document.getElementById('adminCurtain');if(!c)return;if(!c.classList.contains('open')&&!c.classList.contains('closing'))return;c.classList.remove('open');c.classList.add('closing');c.setAttribute('aria-hidden','true');setTimeout(()=>{c.classList.remove('closing');document.body.classList.remove('curtain-lock');},580);}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeAdminCurtain();});
 document.getElementById('adminCurtain')?.addEventListener('click',e=>{if(e.target.classList?.contains('curtain-shade'))closeAdminCurtain();});
+// Header: scroll shadow, active link and mobile menu behavior.
+(function(){
+  const nav=document.querySelector('.eav-nav'); if(!nav) return;
+  const links=[...nav.querySelectorAll('.nav-link')];
+  const page=(location.pathname.split('/').pop()||'index.php').toLowerCase();
+  const setActive=link=>{if(link)links.forEach(a=>a.classList.toggle('is-active',a===link));};
+  const bySuffix=s=>links.find(a=>(a.getAttribute('href')||'').endsWith(s));
+  if(page==='rooms.php'||page==='room-details.php') setActive(bySuffix('rooms.php'));
+  else if(page==='booking.php'||page==='booking-success.php') setActive(bySuffix('booking.php'));
+  const sections=(page==='index.php')?['about','amenities','contact'].map(id=>({el:document.getElementById(id),link:bySuffix('#'+id)})).filter(s=>s.el&&s.link):[];
+  const syncSpy=()=>{
+    if(!sections.length) return;
+    const line=innerHeight*0.45;
+    const hit=sections.find(s=>{const r=s.el.getBoundingClientRect();return r.top<=line&&r.bottom>line;});
+    if(hit) setActive(hit.link); else if(scrollY<200) setActive(bySuffix('index.php'));
+  };
+  let ticking=false;
+  const onScroll=()=>{
+    if(ticking) return; ticking=true;
+    requestAnimationFrame(()=>{nav.classList.toggle('is-scrolled',scrollY>24);syncSpy();ticking=false;});
+  };
+  onScroll(); addEventListener('scroll',onScroll,{passive:true});
+  const collapseEl=nav.querySelector('.navbar-collapse');
+  const hideMenu=()=>{if(collapseEl?.classList.contains('show')&&window.bootstrap) bootstrap.Collapse.getOrCreateInstance(collapseEl).hide();};
+  collapseEl?.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>setTimeout(hideMenu,0)));
+  document.addEventListener('click',e=>{if(!nav.contains(e.target))hideMenu();});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')hideMenu();});
+})();
 // Availability checker + price estimator
 // The booking page (booking.php) ships its own richer availability strip and
 // price breakdown, and binds them to the same change events. Guard so the two
@@ -19,3 +47,19 @@ async function checkAvail(){
 ['check_in','check_out','room_id'].forEach(id=>document.getElementById(id)?.addEventListener('change',checkAvail));
 // Payment proof is required for EVERY method now (cash included), so there is no
 // show/hide toggle left to run here.
+
+// Admin curtain: password reveal + submit state (the login page runs its own copy).
+document.addEventListener('click',function(e){
+  var t=e.target.closest?e.target.closest('.pw-toggle'):null; if(!t)return;
+  var f=t.closest('.auth-field')?.querySelector('input'); if(!f)return;
+  var show=f.type==='password'; f.type=show?'text':'password';
+  t.setAttribute('aria-pressed',show?'true':'false');
+  t.setAttribute('aria-label',show?'Hide password':'Show password');
+  var eye=t.querySelector('.ic-eye'),off=t.querySelector('.ic-eye-off');
+  if(eye)eye.toggleAttribute('hidden',show); if(off)off.toggleAttribute('hidden',!show);
+});
+document.addEventListener('submit',function(e){
+  var f=e.target; if(!f||!f.closest||!f.closest('#adminCurtain'))return;
+  var b=f.querySelector('button'); if(!b)return;
+  b.disabled=true; var s=b.querySelector('span'); if(s)s.textContent='Signing you in…';
+},true);

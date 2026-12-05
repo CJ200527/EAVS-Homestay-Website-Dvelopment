@@ -15,14 +15,17 @@ Add-Type -AssemblyName System.Net.Http
 
 Write-Host "`n[1] Source <-> mirror parity" -ForegroundColor Cyan
 foreach ($f in @('admin\dashboard.php','admin\bookings.php','admin\rooms.php','admin\users.php',
-                 'admin\layout.php','admin\reports.php','admin\report-bookings.php',
+                 'admin\settings.php','admin\auth.php',
+                 'admin\layout.php','admin\login.php','admin\reports.php','admin\report-bookings.php',
                  'admin\report-revenue.php','admin\report-occupancy.php','admin\report_common.php',
                  'config\helpers.php','config\money.php','config\image.php','config\pdf.php',
                  'config\session.php','.htaccess',
                  'index.php','rooms.php','room-details.php',
-                 'booking.php','booking-success.php','check-availability.php',
-                 'includes\terms-content.php','assets\css\admin.css','assets\css\reports.css',
-                 'assets\js\admin.js','database.sql','install.php')) {
+                 'booking.php','booking-success.php','check-availability.php','terms.php',
+                 'includes\header.php','includes\footer.php','includes\terms-content.php',
+                 'assets\css\style.css','assets\css\admin.css','assets\css\reports.css',
+                 'assets\js\main.js','assets\js\motion.js','assets\js\gallery.js','assets\js\admin.js',
+                 'database.sql','install.php')) {
     $a = (Get-FileHash "$src\$f" -Algorithm MD5).Hash
     $b = (Get-FileHash "$mirror\$f" -Algorithm MD5).Hash
     if ($a -eq $b) { Ok "$f in sync" } else { Bad "$f DIFFERS from mirror" }
@@ -47,6 +50,8 @@ $m.Add((New-Object System.Net.Http.StringContent('123')),  'password')
 $c.PostAsync("$base/admin/login.php", $m).Result | Out-Null
 
 $pages = @('admin/dashboard.php','admin/bookings.php','admin/rooms.php','admin/users.php','admin/login.php',
+           'admin/settings.php','admin/settings.php?tab=homestay','admin/settings.php?tab=booking',
+           'admin/settings.php?tab=alerts','admin/settings.php?tab=preferences','admin/settings.php?tab=system',
            'admin/reports.php','admin/report-bookings.php','admin/report-revenue.php','admin/report-occupancy.php')
 foreach ($p in $pages) {
     $d = $c.GetStringAsync("$base/$p").Result
@@ -59,8 +64,9 @@ foreach ($p in $pages) {
 
 Write-Host "`n[4] Route status" -ForegroundColor Cyan
 foreach ($u in @('index.php','rooms.php','room-details.php?id=1','booking.php',
-                 'booking-success.php?id=9',
+                 'booking-success.php?id=9','terms.php',
                  'check-availability.php?room_id=1&check_in=2026-10-25&check_out=2026-10-27',
+                 'admin/settings.php','admin/settings.php?tab=booking',
                  'admin/reports.php','admin/report-bookings.php','admin/report-revenue.php','admin/report-occupancy.php')) {
     try { $r = Invoke-WebRequest "$base/$u" -UseBasicParsing -TimeoutSec 15; Ok "$($r.StatusCode)  $u" }
     catch { Bad "ERR $u" }

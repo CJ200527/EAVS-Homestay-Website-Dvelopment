@@ -1,6 +1,6 @@
 <?php require 'config/db.php'; require 'config/helpers.php'; require 'config/money.php';
 $id=(int)($_GET['id']??0);
-$st=$conn->prepare("SELECT b.*, r.room_name, r.image_urls FROM bookings b JOIN rooms r ON r.id=b.room_id WHERE b.id=?");
+$st=$conn->prepare("SELECT b.*, r.room_name, r.image_urls, r.profile_image FROM bookings b JOIN rooms r ON r.id=b.room_id WHERE b.id=?");
 $st->bind_param('i',$id);$st->execute();$b=$st->get_result()->fetch_assoc();
 require 'includes/header.php';
 if(!$b){echo "<div class='container section'><div class='alert alert-danger'>Booking not found.</div></div>"; require 'includes/footer.php'; exit;}
@@ -24,12 +24,12 @@ $statusLabel = $b['booking_status'].' · '.$payLabel;
 <div class="modal fade" id="receiptModal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false"><div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content" id="receiptCard">
 <div class="modal-header" style="border-bottom:2px solid var(--wood)">
 <img src="assets/images/logo.jpg" alt="EAV's Homestay logo" class="brand-logo" style="width:48px;height:48px">
-<div class="ms-2"><h5 class="serif mb-0">EAV's Homestay</h5><small class="text-muted">Catohugan, Mahinog Camiguin, 9101 Phil.</small></div>
+<div class="ms-2"><h5 class="serif mb-0"><?php echo esc(site_info('name')); ?></h5><small class="text-muted"><?php echo esc(site_info('address')); ?></small></div>
 </div>
 <div class="modal-body"><div class="row g-3">
 <div class="col-md-6">
 <h4 class="serif">Dates Reserved</h4>
-<p class="text-muted">Reference #<?php echo $b['id']; ?> — <b>Confirmed</b>. Your dates are held for 24 hours while we verify your payment.<br>We will contact you at <?php echo esc($b['phone']); ?>.</p>
+<p class="text-muted">Reference #<?php echo $b['id']; ?> — <b>Confirmed</b>. Your dates are held for <?php echo policy_hold_hours(); ?> hours while we verify your payment.<br>We will contact you at <?php echo esc($b['phone']); ?>.</p>
 <table class="spec-table">
 <tr><td><b>Guest:</b></td><td><?php echo esc($b['guest_name']); ?> (<?php echo (int)$b['num_guests']; ?>)</td></tr>
 <tr><td><b>Room:</b></td><td><?php echo esc($b['room_name']); ?></td></tr>
@@ -39,11 +39,11 @@ $statusLabel = $b['booking_status'].' · '.$payLabel;
 <tr><td><b>Payment:</b></td><td><b><?php echo $verified?'Verified':'Awaiting staff verification'; ?></b></td></tr>
 <tr><td><b>Paid so far:</b></td><td><?php echo peso($b['amount_paid']); ?> · Balance: <?php echo peso($b['total_amount']-$b['amount_paid']); ?></td></tr>
 <?php if(!$verified && !empty($b['hold_expires_at'])): ?><tr><td><b>Hold until:</b></td><td><?php echo date('M j, Y g:i A', strtotime($b['hold_expires_at'])); ?></td></tr><?php endif; ?>
-<tr><td><b>Check-in:</b></td><td>From <?php echo CHECK_IN_TIME; ?> · Check-out by <?php echo CHECK_OUT_TIME; ?></td></tr>
+<tr><td><b>Check-in:</b></td><td>From <?php echo policy_check_in(); ?> · Check-out by <?php echo policy_check_out(); ?></td></tr>
 <tr><td><b>Status:</b></td><td><?php echo status_badge($payLabel); ?> <?php echo status_badge($b['booking_status']); ?></td></tr>
 </table>
 </div>
-<div class="col-md-6"><img id="receiptImg" src="<?php echo esc($b['image_urls']); ?>" alt="room" style="width:100%;aspect-ratio:4/3;object-fit:contain;background:var(--gray);border-radius:.6rem;border:1px solid #e9e2d5"></div>
+<div class="col-md-6"><img id="receiptImg" src="<?php echo esc(room_cover($b)); ?>" alt="room" style="width:100%;aspect-ratio:4/3;object-fit:contain;background:var(--gray);border-radius:.6rem;border:1px solid #e9e2d5"></div>
 </div></div>
 <div class="modal-footer">
 <button id="saveReceipt" class="btn btn-pill btn-receipt-save">Save</button>
@@ -59,10 +59,11 @@ const BK=<?php echo json_encode([
   'ci'=>$b['check_in'], 'co'=>$b['check_out'], 'nights'=>$nn,
   'total'=>peso($b['total_amount']), 'fee'=>peso($b['reservation_fee']),
   'paid'=>peso($b['amount_paid']), 'bal'=>peso($b['total_amount']-$b['amount_paid']),
-  'hours'=>CHECK_IN_TIME.' / '.CHECK_OUT_TIME,
+  'hours'=>policy_check_in().' / '.policy_check_out(),
+  'site'=>site_info('name'), 'addr'=>site_info('address'),
   'pay'=>$b['payment_type'].' via '.$b['payment_method'],
   'status'=>$statusLabel,
-  'img'=>$b['image_urls'], 'logo'=>'assets/images/logo.jpg'
+  'img'=>room_cover($b), 'logo'=>'assets/images/logo.jpg'
 ], JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT); ?>;
 function loadImg(src){return new Promise(res=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>res(null);i.src=src;});}
 document.getElementById('saveReceipt').addEventListener('click',async ev=>{
@@ -73,8 +74,8 @@ document.getElementById('saveReceipt').addEventListener('click',async ev=>{
   x.fillStyle='#0A4A7A'; x.fillRect(0,0,900,150);
   const logo=await loadImg(BK.logo);
   if(logo)x.drawImage(logo,40,30,90,90);
-  x.fillStyle='#ffffff'; x.font='bold 44px Georgia,serif'; x.fillText("EAV's Homestay",150,75);
-  x.font='22px Arial'; x.fillText('Catohugan, Mahinog Camiguin, 9101 Phil.',150,108);
+  x.fillStyle='#ffffff'; x.font='bold 44px Georgia,serif'; x.fillText(BK.site,150,75);
+  x.font='22px Arial'; x.fillText(BK.addr,150,108);
   x.fillStyle='#1a2a3a'; x.font='bold 36px Georgia,serif'; x.fillText('Booking Receipt  #'+BK.id,40,215);
   x.font='24px Arial';
   const rows=[['Guest',BK.guest],['Phone',BK.phone],['Room',BK.room],['Check-in',BK.ci+' (from '+BK.hours.split(' / ')[0]+')'],['Check-out',BK.co+' ('+BK.nights+' night(s))'],['Total',BK.total],['Reservation fee',BK.fee+' (non-refundable)'],['Paid so far',BK.paid],['Balance',BK.bal],['Payment',BK.pay],['Status',BK.status]];

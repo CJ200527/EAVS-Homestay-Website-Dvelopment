@@ -4,31 +4,49 @@
 function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='') {
   $u = $_SESSION['admin'] ?? 'admin';
   $role = $_SESSION['admin_role'] ?? 'staff';
-  $initial = strtoupper(substr($u, 0, 1));
   $owner = ($role === 'owner');
+  // Signed-in profile: display name, photo, motion preference (Settings > My profile).
+  $db = $GLOBALS['conn'] ?? ($conn ?? null);
+  $me = null; $reduce_motion = false;
+  if ($db instanceof mysqli && !$db->connect_error) {
+    $mid = (int)($_SESSION['admin_id'] ?? 0);
+    if ($mid > 0) {
+      $meSt = $db->prepare("SELECT name,photo,reduce_motion FROM admins WHERE id=?");
+      $meSt->bind_param('i', $mid); $meSt->execute();
+      $me = $meSt->get_result()->fetch_assoc(); $meSt->close();
+    }
+    if ($me) $reduce_motion = !empty($me['reduce_motion']);
+  }
+  $display = trim((string)($me['name'] ?? ''));
+  if ($display === '') $display = $u;
+  $photo = trim((string)($me['photo'] ?? ''));
+  $initial = strtoupper(substr($display !== '' ? $display : $u, 0, 1));
   // Notification activity (guarded: layout used only after db include)
   $notif_n = 0; $notif_items = [];
-  if (isset($GLOBALS['conn']) || isset($conn)) {
-    $db = $GLOBALS['conn'] ?? $conn;
-    if ($db instanceof mysqli && !$db->connect_error) {
-      $today = date('Y-m-d');
+  if ($db instanceof mysqli && !$db->connect_error) {
+    $today = date('Y-m-d');
+    if (setting_bool('notif_payment', true)) {
       $p = $db->query("SELECT id,guest_name,room_id,check_in,check_out,payment_verified_at FROM bookings WHERE booking_status='Confirmed' ORDER BY created_at DESC LIMIT 5");
       if ($p) while ($r = $p->fetch_assoc()) { $need = empty($r['payment_verified_at']); $notif_items[] = ['t'=>($need ? 'Payment to verify' : 'Confirmed booking').' #'.$r['id'].' — '.$r['guest_name'],'s'=>$r['check_in'].' → '.$r['check_out']]; }
+    }
+    if (setting_bool('notif_arrivals', true)) {
       $in = $db->query("SELECT guest_name FROM bookings WHERE booking_status IN ('Confirmed','CheckedIn') AND check_in='$today' LIMIT 5");
       if ($in) while ($r = $in->fetch_assoc()) { $notif_items[] = ['t'=>'Check-in today — '.$r['guest_name'],'s'=>'Arrival']; }
+    }
+    if (setting_bool('notif_departures', true)) {
       $out = $db->query("SELECT guest_name FROM bookings WHERE booking_status IN ('CheckedIn','Confirmed') AND check_out='$today' LIMIT 5");
       if ($out) while ($r = $out->fetch_assoc()) { $notif_items[] = ['t'=>'Check-out today — '.$r['guest_name'],'s'=>'Departure']; }
-      $notif_n = count($notif_items);
     }
+    $notif_n = count($notif_items);
   }
 ?>
 <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?php echo htmlspecialchars($title); ?> - EAV's Admin</title>
 <link rel="icon" href="../assets/images/logo.jpg">
 <link href="../assets/vendor/bootstrap.min.css?v=20251017" rel="stylesheet">
-<link href="../assets/css/admin.css?v=20261122d" rel="stylesheet">
+<link href="../assets/css/admin.css?v=20261206b" rel="stylesheet">
 <link href="../assets/css/reports.css?v=20261121" rel="stylesheet">
-</head><body<?php $bc=trim(($navi?'navi':($glass?'glass-dash':'')).($theme?' theme-'.$theme:'')); echo $bc?' class="'.$bc.'"':''; ?>>
+</head><body<?php $bc=trim(($navi?'navi':($glass?'glass-dash':'')).($theme?' theme-'.$theme:'').($reduce_motion?' reduce-motion':'')); echo $bc?' class="'.$bc.'"':''; ?>>
 <?php if($glass && !$navi): ?><div class="glass-bg"></div><?php endif; ?>
 <?php if($navi): ?><div class="<?php echo $theme?'theme-bg':'navi-bg'; ?>"></div><?php endif; ?>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
@@ -52,6 +70,7 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
 <symbol id="a-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 14V2"/><path d="M9 18.22 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2h9.65a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.78z"/></symbol>
 <symbol id="a-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
 <symbol id="a-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></symbol>
+<symbol id="a-power" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><path d="M12 2v10"/></symbol>
 <symbol id="a-in" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></symbol>
 <symbol id="a-out2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></symbol>
 <symbol id="a-flag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></symbol>
@@ -64,6 +83,14 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
 <symbol id="k-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.85 12.15L19 4"/><path d="M15 5l3 3"/></symbol>
 <symbol id="k-peso" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h9a4 4 0 0 1 0 8H6z"/><path d="M6 4v16"/><path d="M6 12h8"/><path d="M15 9v11"/></symbol>
 <symbol id="k-bed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v8"/><path d="M3 18h18"/><path d="M3 18v2M21 18v2"/><path d="M7 8V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4"/></symbol>
+<symbol id="a-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+<symbol id="a-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="7" r="4"/></symbol>
+<symbol id="a-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></symbol>
+<symbol id="a-cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="17" rx="2"/><path d="M16 2.5v4M8 2.5v4M3 9.5h18"/></symbol>
+<symbol id="a-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="a-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1 14h6M9 8h6M17 16h6"/></symbol>
+<symbol id="a-server" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.01M6 17.5h.01"/></symbol>
+<symbol id="a-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
 </svg>
 <aside class="ad-side">
   <a class="ad-brand serif" href="dashboard.php"><img src="../assets/images/logo.jpg" alt="EAV's logo" class="brand-logo"> EAV's</a>
@@ -77,6 +104,7 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
     <?php if($owner): ?><a href="users.php" class="side-link <?php echo $active==='users'?'on':''; ?>"><svg class="nav-ic"><use href="#i-users"/></svg> Users</a><?php endif; ?>
   </nav>
   <nav class="ad-bottom">
+    <a href="settings.php" class="side-link <?php echo $active==='settings'?'on':''; ?>"><svg class="nav-ic"><use href="#a-gear"/></svg> Settings</a>
     <a href="../index.php" class="side-link"><svg class="nav-ic"><use href="#i-site"/></svg> View Site</a>
     <a href="logout.php" class="side-link out"><svg class="nav-ic"><use href="#i-out"/></svg> Logout</a>
   </nav>
@@ -85,10 +113,10 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
 <?php
 // Single unified header: glass strip with title + actions + bell + user (replaces old ad-head bar).
 function admin_strip($title, $subtitle, $actions='') {
-  global $strip_u, $strip_role, $strip_initial, $strip_notif_n, $strip_notif_items;
+  global $strip_u, $strip_role, $strip_initial, $strip_notif_n, $strip_notif_items, $strip_display, $strip_photo;
 ?>
 <div class="head-strip glass">
-  <div><h2 class="serif mb-0"><?php echo htmlspecialchars($title); ?></h2><small class="text-muted"><?php echo htmlspecialchars($subtitle); ?></small></div>
+  <div><span class="strip-eyebrow">EAV's Homestay</span><h2 class="serif mb-0"><?php echo htmlspecialchars($title); ?></h2><small class="text-muted"><?php echo htmlspecialchars($subtitle); ?></small></div>
   <div class="ad-tools">
     <?php echo $actions; ?>
     <div class="notif-wrap">
@@ -104,13 +132,15 @@ function admin_strip($title, $subtitle, $actions='') {
         <?php endforeach; ?>
       </div>
     </div>
-    <div class="ad-user"><span class="avatar"><?php echo htmlspecialchars($strip_initial); ?></span>
-      <span>Welcome, <b><?php echo htmlspecialchars($strip_u); ?></b><br><small class="badge bg-info"><?php echo htmlspecialchars($strip_role); ?></small></span>
+    <div class="ad-user">
+      <?php if($strip_photo): ?><img class="avatar avatar-img" src="../<?php echo esc($strip_photo); ?>" alt=""><?php else: ?><span class="avatar"><?php echo htmlspecialchars($strip_initial); ?></span><?php endif; ?>
+      <span>Welcome, <b><?php echo htmlspecialchars($strip_display); ?></b><br><small class="badge bg-info"><?php echo htmlspecialchars($strip_role==='owner'?'Owner':($strip_role==='admin'?'Admin':'Staff')); ?></small></span>
     </div>
   </div>
 </div>
 <?php }
 $GLOBALS['strip_u']=$u; $GLOBALS['strip_role']=$role; $GLOBALS['strip_initial']=$initial;
+$GLOBALS['strip_display']=$display; $GLOBALS['strip_photo']=$photo;
 $GLOBALS['strip_notif_n']=$notif_n; $GLOBALS['strip_notif_items']=$notif_items;
 ?>
 <div class="ad-body dashboard-container">
@@ -120,7 +150,7 @@ function admin_shell_close() { ?>
 </div></div>
 <script src="../assets/vendor/bootstrap.bundle.min.js?v=20251017"></script>
 <script src="../assets/vendor/fullcalendar.min.js?v=20251017"></script>
-<script src="../assets/js/admin.js?v=20261122c"></script>
+<script src="../assets/js/admin.js?v=20261206b"></script>
 <script>
 // Generic confirm modal for admin actions (offline Bootstrap)
 function askConfirm(msg, href){
@@ -152,5 +182,10 @@ function askConfirm(msg, href){
 <div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button class="btn btn-danger" type="submit">Confirm</button></div>
 </form>
 </div></div></div>
+<!-- In-page photo viewer: links with data-img-pop open here instead of a new tab. Mobile/tablet friendly. -->
+<div class="imgpop" id="eavImgPop" role="dialog" aria-modal="true" aria-label="Photo viewer" aria-hidden="true">
+  <button type="button" class="imgpop-x" data-imgpop-close aria-label="Close photo viewer">&times;</button>
+  <figure class="imgpop-fig"><img id="eavImgPopImg" alt=""><figcaption id="eavImgPopCap"></figcaption></figure>
+</div>
 </body></html>
 <?php }

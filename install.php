@@ -20,6 +20,7 @@ foreach (array_filter(array_map('trim', explode(';', $sql))) as $q) { $mysqli->q
 $mysqli->query("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS status ENUM('pending','active') NOT NULL DEFAULT 'pending'");
 $mysqli->query("UPDATE rooms SET status='active' WHERE id IN (1,2)");
 $mysqli->query("ALTER TABLE admins ADD COLUMN IF NOT EXISTS role ENUM('owner','staff') NOT NULL DEFAULT 'staff'");
+$mysqli->query("ALTER TABLE admins MODIFY COLUMN role ENUM('owner','admin','staff') NOT NULL DEFAULT 'staff'");
 $mysqli->query("ALTER TABLE admins ADD COLUMN IF NOT EXISTS active TINYINT(1) NOT NULL DEFAULT 1");
 // v0.13 money ledger columns (idempotent; MariaDB only)
 $mysqli->query("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS payment_verified_at DATETIME NULL DEFAULT NULL");
@@ -31,14 +32,39 @@ $mysqli->query("UPDATE bookings SET payment_verified_at=created_at WHERE payment
 $hash = password_hash('123', PASSWORD_DEFAULT);
 $st = $mysqli->prepare("INSERT INTO admins (username,password_hash,role,active) VALUES ('admin',?,'owner',1) ON DUPLICATE KEY UPDATE password_hash=VALUES(password_hash), role='owner', active=1");
 $st->bind_param('s',$hash); $st->execute();
+// v0.21 system settings: per-user profile columns + key/value settings table
+foreach ([
+  "ALTER TABLE admins ADD COLUMN IF NOT EXISTS name VARCHAR(80) NULL DEFAULT NULL",
+  "ALTER TABLE admins ADD COLUMN IF NOT EXISTS phone VARCHAR(30) NULL DEFAULT NULL",
+  "ALTER TABLE admins ADD COLUMN IF NOT EXISTS photo VARCHAR(255) NULL DEFAULT NULL",
+  "ALTER TABLE admins ADD COLUMN IF NOT EXISTS reduce_motion TINYINT(1) NOT NULL DEFAULT 0",
+  "ALTER TABLE admins ADD COLUMN IF NOT EXISTS start_page VARCHAR(20) NOT NULL DEFAULT 'dashboard'",
+  "ALTER TABLE admins ADD COLUMN IF NOT EXISTS last_login_at DATETIME NULL DEFAULT NULL",
+  "ALTER TABLE admins ADD COLUMN IF NOT EXISTS pending TINYINT(1) NOT NULL DEFAULT 0",
+  "ALTER TABLE admins ADD COLUMN IF NOT EXISTS first_name VARCHAR(80) NULL DEFAULT NULL",
+  "ALTER TABLE admins ADD COLUMN IF NOT EXISTS mi VARCHAR(10) NULL DEFAULT NULL",
+  "ALTER TABLE admins ADD COLUMN IF NOT EXISTS last_name VARCHAR(80) NULL DEFAULT NULL",
+  "ALTER TABLE admins ADD COLUMN IF NOT EXISTS email VARCHAR(120) NULL DEFAULT NULL",
+  "CREATE TABLE IF NOT EXISTS settings (skey VARCHAR(60) NOT NULL PRIMARY KEY, svalue TEXT NOT NULL, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+] as $q) $mysqli->query($q);
+if (!$mysqli->query("SHOW INDEX FROM admins WHERE Key_name='admins_email_uq'")->num_rows)
+  $mysqli->query("ALTER TABLE admins ADD UNIQUE KEY admins_email_uq (email)");
+$mysqli->query("INSERT IGNORE INTO settings (skey,svalue) VALUES
+('homestay_name','EAV''s Homestay'),('homestay_tagline','Oceanfront 2-room homestay in Camiguin. Ocean blue comfort, warm wood hospitality.'),
+('homestay_address','Catohugan, Mahinog Camiguin, 9101 Phil.'),('homestay_phone','+63 966 419 7812'),
+('homestay_email','ricardo_macarine82@yahoo.com'),('homestay_facebook',''),
+('check_in_time','2:00 PM'),('check_out_time','11:00 AM'),('reservation_fee','1000'),('hold_hours','24'),
+('notif_payment','1'),('notif_arrivals','1'),('notif_departures','1'),
+('login_max_attempts','5'),('login_lock_seconds','30'),('session_idle_minutes','0')");
 // Ensure rooms exist
-$mysqli->query("INSERT IGNORE INTO rooms (id,room_name,color,capacity,price_per_night,description,image_urls,status) VALUES
-(1,'Room 1 - Brown Unit','Brown',6,3000.00,'Large-capacity brown unit with wooden bunk beds, air conditioning, flat-screen TV, hot/cold water dispenser, private dining setup. Base package includes FREE 1-day scooter rental.','assets/images/room1/537256849_122134520288410695_3908963705729607760_n.jpg','active'),
-(2,'Room 2 - Blue Unit','Blue',6,3000.00,'Large-capacity blue unit with queen bed, air conditioning, flat-screen TV, mini-fridge, hot/cold water dispenser, private wooden dining setup. Package to be updated.','assets/images/room2/538113582_122134519310410695_8735526467688003549_n.jpg','active')");
+$mysqli->query("INSERT IGNORE INTO rooms (id,room_name,color,capacity,price_per_night,description,image_urls,profile_image,status) VALUES
+(1,'Room 1 - Brown Unit','Brown',6,3000.00,'Large-capacity brown unit with wooden bunk beds, air conditioning, flat-screen TV, hot/cold water dispenser, private dining setup. Base package includes FREE 1-day scooter rental.','assets/images/room1/Room 1 Front View.jpg','assets/images/room1/Room 1 Front View.jpg','active'),
+(2,'Room 2 - Blue Unit','Blue',6,3000.00,'Large-capacity blue unit with queen bed, air conditioning, flat-screen TV, mini-fridge, hot/cold water dispenser, private wooden dining setup. Package to be updated.','assets/images/room2/Room 2 Front View .png','assets/images/room2/Room 2 Front View .png','active')");
 // v0.15 editable room content + gallery (idempotent; MariaDB only)
 $mysqli->query("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS bed_type VARCHAR(120) NULL DEFAULT NULL");
 $mysqli->query("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS amenities TEXT NULL DEFAULT NULL");
 $mysqli->query("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS perk_note VARCHAR(160) NULL DEFAULT NULL");
+$mysqli->query("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS profile_image VARCHAR(255) NULL DEFAULT NULL");
 $mysqli->query("CREATE TABLE IF NOT EXISTS room_images (
   id INT AUTO_INCREMENT PRIMARY KEY,
   room_id INT NOT NULL,

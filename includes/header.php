@@ -9,13 +9,13 @@
 <?php if(!empty($preloadImage)): ?><link rel="preload" as="image" href="<?php echo htmlspecialchars($preloadImage,ENT_QUOTES,'UTF-8'); ?>" fetchpriority="high"><?php endif; ?>
 <link href="assets/vendor/bootstrap.min.css?v=20251017" rel="stylesheet">
 <!-- Offline mode: local Bootstrap. CDN fallback (needs internet): https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css -->
-<link href="assets/css/style.css?v=20251017" rel="stylesheet">
+<link href="assets/css/style.css?v=20261203d" rel="stylesheet">
 </head>
 <body>
 <nav class="navbar navbar-expand-lg sticky-top eav-nav">
   <div class="container-fluid px-4">
     <a class="navbar-brand fw-bold" href="index.php"><img src="assets/images/logo.jpg" alt="EAV's Homestay logo" class="brand-logo"> EAV's Homestay</a>
-    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav"><span class="navbar-toggler-icon"></span></button>
+    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav" aria-controls="nav" aria-expanded="false" aria-label="Toggle navigation"><span class="toggler-bars" aria-hidden="true"></span></button>
     <div class="collapse navbar-collapse" id="nav">
       <ul class="navbar-nav mx-auto">
         <li class="nav-item"><a class="nav-link" href="index.php">Home</a></li>

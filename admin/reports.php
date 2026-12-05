@@ -1,5 +1,5 @@
 <?php
-require 'auth.php'; require '../config/db.php'; require '../config/helpers.php'; require '../config/money.php'; require 'layout.php';
+require_once 'auth.php'; require_once '../config/db.php'; require_once '../config/helpers.php'; require_once '../config/money.php'; require_once 'layout.php';
 money_expire_stale_holds($conn);
 
 $m0 = date('Y-m-01'); $m1 = date('Y-m-t'); $mLabel = date('F Y');
@@ -23,7 +23,7 @@ $availNights = count($rooms) * $days;
 $occPct = $availNights > 0 ? round(100 * $bookedNights / $availNights) : 0;
 
 $rangeQ = 'from=' . urlencode($m0) . '&to=' . urlencode(date('Y-m-d'));
-admin_shell_open('Reports', 'reports', false, true, 'ocean');
+admin_shell_open('Reports', 'reports', false, false, 'paper');
 admin_strip('Reports', $mLabel . ' • live figures from the money ledger', '');
 ?>
 <div class="report-page">

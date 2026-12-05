@@ -68,7 +68,7 @@ function image_shrink($abs, $ext, $maxSide, $quality) {
 function image_delete($relPath) {
     $rel = ltrim(str_replace('\\', '/', (string)$relPath), '/');
     if ($rel === '' || strpos($rel, '..') !== false) return false;
-    $allowed = ['assets/images/rooms/', 'uploads/proofs/'];
+    $allowed = ['assets/images/rooms/', 'assets/images/profiles/', 'uploads/proofs/'];
     $ok = false;
     foreach ($allowed as $prefix) if (strpos($rel, $prefix) === 0) { $ok = true; break; }
     if (!$ok) return false;

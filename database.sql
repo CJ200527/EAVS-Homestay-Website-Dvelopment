@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS rooms (
   price_per_night DECIMAL(10,2) NOT NULL DEFAULT 3000.00,
   description TEXT,
   image_urls TEXT,
+  profile_image VARCHAR(255) DEFAULT NULL,
   bed_type VARCHAR(120) DEFAULT NULL,
   amenities TEXT DEFAULT NULL,
   perk_note VARCHAR(160) DEFAULT NULL,
@@ -86,16 +87,54 @@ CREATE TABLE IF NOT EXISTS admins (
   id INT AUTO_INCREMENT PRIMARY KEY,
   username VARCHAR(80) NOT NULL UNIQUE,
   password_hash VARCHAR(255) NOT NULL,
-  role ENUM('owner','staff') NOT NULL DEFAULT 'staff',
+  role ENUM('owner','admin','staff') NOT NULL DEFAULT 'staff',
   active TINYINT(1) NOT NULL DEFAULT 1,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  pending TINYINT(1) NOT NULL DEFAULT 0,
+  name VARCHAR(80) NULL DEFAULT NULL,
+  phone VARCHAR(30) NULL DEFAULT NULL,
+  photo VARCHAR(255) NULL DEFAULT NULL,
+  first_name VARCHAR(80) NULL DEFAULT NULL,
+  mi VARCHAR(10) NULL DEFAULT NULL,
+  last_name VARCHAR(80) NULL DEFAULT NULL,
+  email VARCHAR(120) NULL DEFAULT NULL,
+  reduce_motion TINYINT(1) NOT NULL DEFAULT 0,
+  start_page VARCHAR(20) NOT NULL DEFAULT 'dashboard',
+  last_login_at DATETIME NULL DEFAULT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY admins_email_uq (email)
 );
+
+-- System settings (single row per key; editable in admin Settings)
+CREATE TABLE IF NOT EXISTS settings (
+  skey VARCHAR(60) NOT NULL PRIMARY KEY,
+  svalue TEXT NOT NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO settings (skey, svalue) VALUES
+('homestay_name', 'EAV''s Homestay'),
+('homestay_tagline', 'Oceanfront 2-room homestay in Camiguin. Ocean blue comfort, warm wood hospitality.'),
+('homestay_address', 'Catohugan, Mahinog Camiguin, 9101 Phil.'),
+('homestay_phone', '+63 966 419 7812'),
+('homestay_email', 'ricardo_macarine82@yahoo.com'),
+('homestay_facebook', ''),
+('check_in_time', '2:00 PM'),
+('check_out_time', '11:00 AM'),
+('reservation_fee', '1000'),
+('hold_hours', '24'),
+('notif_payment', '1'),
+('notif_arrivals', '1'),
+('notif_departures', '1'),
+('login_max_attempts', '5'),
+('login_lock_seconds', '30'),
+('session_idle_minutes', '0')
+ON DUPLICATE KEY UPDATE skey=skey;
 
 -- Seed Rooms (both P3000 for now, Room 2 package TBD)
 -- Fixed IDs so re-import does not create duplicates
-INSERT INTO rooms (id, room_name, color, capacity, price_per_night, description, image_urls, status) VALUES
-(1, 'Room 1 - Brown Unit', 'Brown', 6, 3000.00, 'Large-capacity brown unit with wooden bunk beds, air conditioning, flat-screen TV, hot/cold water dispenser, private dining setup. Base package includes FREE 1-day scooter rental.', 'assets/images/room1/537256849_122134520288410695_3908963705729607760_n.jpg', 'active'),
-(2, 'Room 2 - Blue Unit', 'Blue', 6, 3000.00, 'Large-capacity blue unit with queen bed, air conditioning, flat-screen TV, mini-fridge, hot/cold water dispenser, private wooden dining setup. Package to be updated.', 'assets/images/room2/538113582_122134519310410695_8735526467688003549_n.jpg', 'active')
+INSERT INTO rooms (id, room_name, color, capacity, price_per_night, description, image_urls, profile_image, status) VALUES
+(1, 'Room 1 - Brown Unit', 'Brown', 6, 3000.00, 'Large-capacity brown unit with wooden bunk beds, air conditioning, flat-screen TV, hot/cold water dispenser, private dining setup. Base package includes FREE 1-day scooter rental.', 'assets/images/room1/Room 1 Front View.jpg', 'assets/images/room1/Room 1 Front View.jpg', 'active'),
+(2, 'Room 2 - Blue Unit', 'Blue', 6, 3000.00, 'Large-capacity blue unit with queen bed, air conditioning, flat-screen TV, mini-fridge, hot/cold water dispenser, private wooden dining setup. Package to be updated.', 'assets/images/room2/Room 2 Front View .png', 'assets/images/room2/Room 2 Front View .png', 'active')
 ON DUPLICATE KEY UPDATE room_name=VALUES(room_name), price_per_night=VALUES(price_per_night), description=VALUES(description);
 
 -- Seed Admin: username=admin password=123 (real bcrypt hash for '123', owner role)

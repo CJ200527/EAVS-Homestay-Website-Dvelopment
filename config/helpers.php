@@ -12,6 +12,67 @@ const HOLD_HOURS = 24;   // unverified bookings release their dates after this
 // which is a single value that matches no row and silently disables the guard.
 const BLOCKING_STATUSES = ['Confirmed', 'CheckedIn'];
 function blocking_status_sql() { return "'" . implode("','", BLOCKING_STATUSES) . "'"; }
+const APP_VERSION = '0.21.0';
+
+// ---- System settings (admin Settings page; DB overrides the constants above) --
+function settings_all() {
+  if (isset($GLOBALS['__eav_settings']) && is_array($GLOBALS['__eav_settings'])) return $GLOBALS['__eav_settings'];
+  $out = [];
+  $db = $GLOBALS['conn'] ?? null;
+  if ($db instanceof mysqli && !$db->connect_error) {
+    $res = @$db->query("SELECT skey,svalue FROM settings");
+    if ($res) while ($r = $res->fetch_assoc()) $out[$r['skey']] = (string)$r['svalue'];
+  }
+  $GLOBALS['__eav_settings'] = $out;
+  return $out;
+}
+function setting($key, $default = '') {
+  $all = settings_all();
+  return array_key_exists($key, $all) && $all[$key] !== '' ? $all[$key] : $default;
+}
+function setting_num($key, $default = 0) {
+  $v = setting($key, (string)$default);
+  return is_numeric($v) ? (float)$v : (float)$default;
+}
+function setting_int($key, $default = 0) { return (int)round(setting_num($key, $default)); }
+function setting_bool($key, $default = false) {
+  $v = strtolower(trim(setting($key, $default ? '1' : '0')));
+  return in_array($v, ['1', 'true', 'yes', 'on'], true);
+}
+function setting_save($conn, array $pairs) {
+  $st = $conn->prepare("INSERT INTO settings (skey,svalue) VALUES (?,?) ON DUPLICATE KEY UPDATE svalue=VALUES(svalue)");
+  foreach ($pairs as $k => $v) {
+    $k = (string)$k; $v = (string)$v;
+    $st->bind_param('ss', $k, $v);
+    $st->execute();
+  }
+  unset($GLOBALS['__eav_settings']);
+}
+
+// Public-facing policy values (Settings > Booking rules)
+function policy_fee() { return max(0, setting_num('reservation_fee', RESERVATION_FEE)); }
+function policy_hold_hours() { return max(1, min(168, setting_int('hold_hours', HOLD_HOURS))); }
+function policy_check_in() { $v = trim(setting('check_in_time', CHECK_IN_TIME)); return $v !== '' ? $v : CHECK_IN_TIME; }
+function policy_check_out() { $v = trim(setting('check_out_time', CHECK_OUT_TIME)); return $v !== '' ? $v : CHECK_OUT_TIME; }
+
+// Homestay contact details (Settings > Homestay). Guest pages read these.
+function site_info($key) {
+  $d = [
+    'name' => "EAV's Homestay",
+    'tagline' => 'Oceanfront 2-room homestay in Camiguin. Ocean blue comfort, warm wood hospitality.',
+    'address' => 'Catohugan, Mahinog Camiguin, 9101 Phil.',
+    'phone' => '+63 966 419 7812',
+    'email' => 'ricardo_macarine82@yahoo.com',
+    'facebook' => '',
+  ];
+  return trim((string)setting('homestay_' . $key, $d[$key] ?? ''));
+}
+function phone_href($phone) {
+  $d = preg_replace('/[^0-9+]/', '', (string)$phone);
+  if ($d === '') return '';
+  if (strpos($d, '+') !== 0 && strpos($d, '0') === 0) $d = '+63' . substr($d, 1);
+  return $d;
+}
 
 function nights_between($in, $out) {
     return (int) ((strtotime($out) - strtotime($in)) / 86400);
@@ -93,9 +154,11 @@ function status_badge($s) {
     $c = $map[$s] ?? 'secondary';
     return '<span class="badge bg-'.$c.'">'.esc($s).'</span>';
 }
-// Refund preview per the T&C: the ₱1,000 reservation fee is never refunded.
-function refundable_on_cancel($total, $paid) {
-    return max(0, (float)$paid - RESERVATION_FEE);
+// Refund preview per the T&C: the reservation fee is never refunded.
+// Pass the fee stored on the booking so old bookings keep their original fee.
+function refundable_on_cancel($total, $paid, $fee = null) {
+    $fee = $fee === null ? policy_fee() : (float)$fee;
+    return max(0, (float)$paid - $fee);
 }
 
 // ---- Risky-action guard: re-check the signed-in admin's own password ----------
@@ -151,7 +214,66 @@ function room_photos($conn, $room) {
     if (!$g && !empty($room['image_urls'])) $g = [$room['image_urls']];
     return $g;
 }
+// Front-door photo is the card/cover image; falls back to the legacy cover.
+function room_cover($room) {
+    $p = trim((string)($room['profile_image'] ?? ''));
+    if ($p !== '') return $p;
+    return trim((string)($room['image_urls'] ?? ''));
+}
 function room_bed_label($room) {
     $bed = trim((string)($room['bed_type'] ?? ''));
     return $bed !== '' ? $bed : 'Ask us';
+}
+// Display name from the profile parts: "Juan A. Dela Cruz".
+function admin_full_name($first, $mi, $last) {
+    $first = trim((string)$first);
+    $last  = trim((string)$last);
+    $mi    = rtrim(trim((string)$mi), '.');
+    $out = $first;
+    if ($mi !== '')   $out .= ($out !== '' ? ' ' : '') . $mi . '.';
+    if ($last !== '') $out .= ($out !== '' ? ' ' : '') . $last;
+    return trim($out);
+}
+// Accept 09XXXXXXXXX / +63 9XX XXX XXXX; return "+63 9XX XXX XXXX" or null.
+function ph_phone($raw) {
+    $d = preg_replace('/\D+/', '', (string)$raw);
+    if (strlen($d) === 12 && strpos($d, '639') === 0) $d = substr($d, 2);
+    elseif (strlen($d) === 11 && strpos($d, '09') === 0) $d = substr($d, 1);
+    if (strlen($d) !== 10 || $d[0] !== '9') return null;
+    return '+63 ' . substr($d, 0, 3) . ' ' . substr($d, 3, 3) . ' ' . substr($d, 6, 4);
+}
+// Admin-wide date/time style: "Jan 1, 2026 | 12:00 pm" and "Jan 1, 2026".
+function fmt_dt($ts, $sep = ' | ') {
+    if ($ts === null || $ts === '') return '—';
+    $t = is_numeric($ts) ? (int)$ts : strtotime((string)$ts);
+    return $t ? date('M j, Y', $t) . $sep . date('g:i a', $t) : '—';
+}
+function fmt_d($ts) {
+    if ($ts === null || $ts === '') return '—';
+    $t = is_numeric($ts) ? (int)$ts : strtotime((string)$ts);
+    return $t ? date('M j, Y', $t) : '—';
+}
+function role_label($r) {
+    $r = (string)$r;
+    return $r === 'owner' ? 'Owner' : ($r === 'admin' ? 'Admin' : 'Staff');
+}
+// Returns an error sentence, or '' when the password meets the policy.
+function password_problem($p) {
+    $p = (string)$p;
+    if (strlen($p) < 8) return 'Password must be at least 8 characters.';
+    if (!preg_match('/[A-Z]/', $p) || !preg_match('/[a-z]/', $p) || !preg_match('/\d/', $p) || !preg_match('/[^A-Za-z0-9]/', $p))
+        return 'Password needs uppercase and lowercase letters, a number and a special character (e.g. #, !, @).';
+    return '';
+}
+// Floating admin notifications (uses showToast from admin.js; no layout shift).
+function toast_script($msgs, $cat = 'error') {
+    if (!is_array($msgs)) $msgs = [$msgs];
+    $js = '';
+    foreach ($msgs as $m) {
+        $m = trim((string)$m);
+        if ($m === '') continue;
+        $js .= 'showToast(' . json_encode($m, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ','
+             . json_encode($cat) . ');';
+    }
+    return $js === '' ? '' : '<script>document.addEventListener("DOMContentLoaded",function(){' . $js . '});</script>';
 }

@@ -83,7 +83,7 @@ function money_cancel_booking($conn, $id, $reason, $method, $reference, $note, $
     if ($b['booking_status'] === 'Declined') { $conn->rollback(); return ['ok' => false, 'msg' => 'This booking is already cancelled.']; }
 
     $paid = (float)$b['amount_paid'];
-    $refund = $reason === 'homestay' ? $paid : refundable_on_cancel($b['total_amount'], $paid);
+    $refund = $reason === 'homestay' ? $paid : refundable_on_cancel($b['total_amount'], $paid, $b['reservation_fee'] ?? null);
     $refund = round($refund, 2);
 
     if ($refund > 0 && !is_owner()) { $conn->rollback(); return ['ok' => false, 'msg' => 'Only the owner can issue a refund. Ask the owner to sign in.']; }
@@ -107,9 +107,10 @@ function money_cancel_booking($conn, $id, $reason, $method, $reference, $note, $
 
 /* ---- 24h hold: lazily release dates of unverified bookings ----------------- */
 function money_expire_stale_holds($conn) {
+    $hold = policy_hold_hours();
     $q = $conn->query("SELECT id FROM bookings
         WHERE booking_status='Confirmed' AND payment_verified_at IS NULL
-          AND (hold_expires_at < NOW() OR (hold_expires_at IS NULL AND created_at < DATE_SUB(NOW(), INTERVAL " . HOLD_HOURS . " HOUR)))
+          AND (hold_expires_at < NOW() OR (hold_expires_at IS NULL AND created_at < DATE_SUB(NOW(), INTERVAL " . $hold . " HOUR)))
         LIMIT 50");
     $ids = [];
     while ($r = $q->fetch_assoc()) $ids[] = (int)$r['id'];
@@ -120,7 +121,7 @@ function money_expire_stale_holds($conn) {
         $st->bind_param('i', $id);
         $st->execute();
         if ($st->affected_rows > 0) {
-            money_event($conn, $id, 'expired', 0, null, null, null, 'Hold expired after ' . HOLD_HOURS . ' hours without a verified payment. Dates released automatically.', 'system');
+            money_event($conn, $id, 'expired', 0, null, null, null, 'Hold expired after ' . $hold . ' hours without a verified payment. Dates released automatically.', 'system');
             $n++;
         }
     }

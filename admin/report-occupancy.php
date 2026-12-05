@@ -1,5 +1,5 @@
 <?php
-require 'auth.php'; require '../config/db.php'; require '../config/helpers.php'; require '../config/money.php'; require 'layout.php'; require 'report_common.php';
+require_once 'auth.php'; require_once '../config/db.php'; require_once '../config/helpers.php'; require_once '../config/money.php'; require_once 'layout.php'; require_once 'report_common.php';
 money_expire_stale_holds($conn);
 [$from, $to] = report_range();
 $days = (int)((strtotime($to) - strtotime($from)) / 86400) + 1;
@@ -53,8 +53,9 @@ if ($export === 'pdf') {
 }
 
 $qs = function ($over = []) use ($from, $to) { return http_build_query(array_merge(['from' => $from, 'to' => $to], $over)); };
-admin_shell_open('Occupancy Report', 'reports', false, true, 'ocean');
-admin_strip('Occupancy Report', $rangeLbl . ' • ' . count($rooms) . ' active room(s)', '');
+admin_shell_open('Occupancy Report', 'reports', false, false, 'paper');
+admin_strip('Occupancy Report', $rangeLbl . ' • ' . count($rooms) . ' active room(s)',
+    '<a class="btn btn-outline-secondary btn-sm" href="reports.php">← Back to reports</a>');
 ?>
 <div class="report-page">
 <div class="ad-card glass tool-card mb-3"><div class="report-toolbar">

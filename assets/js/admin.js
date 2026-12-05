@@ -238,3 +238,93 @@ document.addEventListener('DOMContentLoaded', function () {
     }, { once: true });
   });
 })();
+
+// ---- Landing-style entrance for the pilot pages (v0.18, paper v0.19) -------
+// Dashboard + Booking only (body.theme-paper / theme-ocean). One-time card rise
+// + KPI count-up; final values are already in the HTML, so JS-off and
+// reduced-motion users get the finished page with nothing hidden.
+(function () {
+  if (!document.body) return;
+  var themed = document.body.classList.contains('theme-paper') || document.body.classList.contains('theme-ocean');
+  if (!themed) return;
+  var reduce = false;
+  try { reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+  function start() {
+    if (!reduce) {
+      var blocks = document.querySelectorAll('.ad-body > .row, .ad-body > .ad-card');
+      for (var i = 0; i < blocks.length; i++) {
+        blocks[i].classList.add('rise-in');
+        if (!blocks[i].style.animationDelay) blocks[i].style.animationDelay = (0.04 + i * 0.07).toFixed(2) + 's';
+      }
+    }
+    if (reduce) return;
+    var nums = document.querySelectorAll('[data-count]');
+    for (var j = 0; j < nums.length; j++) (function (el) {
+      var target = parseInt(el.getAttribute('data-count'), 10);
+      if (isNaN(target)) return;
+      var t0 = null, dur = 850;
+      el.textContent = '0';
+      // rAF pauses in background tabs; snap to the real value shortly after.
+      setTimeout(function () { el.textContent = target; }, dur + 500);
+      function step(ts) {
+        if (t0 === null) t0 = ts;
+        var p = Math.min(1, (ts - t0) / dur);
+        p = 1 - Math.pow(1 - p, 3);
+        el.textContent = Math.round(target * p);
+        if (p < 1) window.requestAnimationFrame(step);
+      }
+      window.requestAnimationFrame(step);
+    })(nums[j]);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();
+
+// In-page photo viewer: links marked data-img-pop open here, never a new tab.
+(function () {
+  var lastFocus = null;
+  function refs() {
+    var pop = document.getElementById('eavImgPop');
+    if (!pop) return null;
+    return { pop: pop, img: document.getElementById('eavImgPopImg'), cap: document.getElementById('eavImgPopCap') };
+  }
+  function open(src, caption, trigger) {
+    var r = refs();
+    if (!r || !src) return;
+    lastFocus = trigger || document.activeElement;
+    r.img.src = src;
+    r.img.alt = caption || 'Photo';
+    r.cap.textContent = caption || '';
+    r.pop.classList.add('is-open');
+    r.pop.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('imgpop-open');
+    var x = r.pop.querySelector('.imgpop-x');
+    if (x) x.focus();
+  }
+  function close() {
+    var r = refs();
+    if (!r) return;
+    r.pop.classList.remove('is-open');
+    r.pop.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('imgpop-open');
+    r.img.removeAttribute('src');
+    if (lastFocus && lastFocus.focus) lastFocus.focus();
+    lastFocus = null;
+  }
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest ? e.target.closest('a[data-img-pop]') : null;
+    if (!a) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    open(a.getAttribute('data-img-pop') || a.getAttribute('href'), a.getAttribute('data-img-caption') || '', a);
+  });
+  document.addEventListener('click', function (e) {
+    var r = refs();
+    if (!r || !r.pop.classList.contains('is-open')) return;
+    if (e.target === r.pop || e.target.hasAttribute('data-imgpop-close')) close();
+  });
+  document.addEventListener('keydown', function (e) {
+    var r = refs();
+    if (r && e.key === 'Escape' && r.pop.classList.contains('is-open')) close();
+  });
+})();
