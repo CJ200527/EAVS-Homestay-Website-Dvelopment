@@ -1,5 +1,13 @@
 # Changelog — EAV's Homestay
 
+## [v0.24.3] — Compact admin header on phones, portrait + landscape (2026-12-07)
+**Why:** on the owner's phone the sticky header took 211 px of an 844 px portrait screen (25%) and 161 px of a 390 px landscape one (41%), hiding the dashboard rows behind it.
+
+- `assets/css/admin.css` (≤860 px): the eyebrow is hidden, the title drops to 1.1 rem, the date line is a single ellipsized row, the burger/bell shrink to 36 px and the avatar to 28 px, and the role badge moves inline on the welcome line instead of a second line (`<br>` hidden). The strip is now 95 px in portrait — 11% of the screen.
+- Landscape (`≤860 px` + `orientation:landscape`): burger + title/date + avatar + bell sit on one nowrap row and the welcome text hides — 54 px, 14% of the screen (was 41%).
+- Portrait keeps the two-row app bar (title, then welcome + bell); all five admin pages measured with no page-wide horizontal overflow.
+- Verified: `verify.ps1` ALL GREEN; APP_VERSION 0.24.3, admin.css `?v=20261207d`; deployed live with `config/db.php` untouched.
+
 ## [v0.24.2] — Admin dashboard panned sideways on phones: glance rows overflowed (2026-12-07)
 **Why:** after the zoom lock, the owner's phone could still be swiped left/right on the live dashboard with "Today at a glance" rows running past their card. Reproduced headless at 390 px with real-length guest names: the phone grid rule was `grid-template-columns:1fr`, whose min size is the content width, so the no-wrap names widened the track — `.today-item` measured 403 px and the document 437 px on a 390 px screen, making the whole page horizontally scrollable.
 

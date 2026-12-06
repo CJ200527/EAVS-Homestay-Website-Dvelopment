@@ -2,6 +2,9 @@
 
 > Token-saving file. Read this + README.md + AGENTS.md first. Do not re-scan images unless design changes.
 
+## Status (v0.24.3 current, handoff 2026-12-07)
+- **v0.24.3 compact phone header:** the sticky strip measured 211 px (25% of 844) in portrait and 161 px (41% of 390) in landscape, covering the dashboard rows. Compacted ≤860 px: eyebrow hidden, 1.1 rem title, one-line ellipsized date, 36 px burger/bell, 28 px avatar, role badge inline (br hidden); landscape is a single nowrap row with the welcome text hidden. Now 95 px (11%) / 54 px (14%), five admin pages scanned with zero page overflow. ALL GREEN; deployed (admin.css/layout/helpers, `?v=20261207d`, APP_VERSION 0.24.3, db.php untouched).
+
 ## Status (v0.24.2 current, handoff 2026-12-07)
 - **v0.24.2 dashboard side-pan:** zoom lock works, but the live dashboard could be panned horizontally because the phone rule `.today-grid{grid-template-columns:1fr}` used a content-sized minimum; long guest names widened the table beyond the card (390 px screen → 437 px document, reproduced headless with injected names). Fixed to `minmax(0,1fr)` + `.today-item{min-width:0}` (names ellipsize), plus a `body.theme-paper{overflow-x:clip}` backstop ≤767.98 px. Verified: scrollWidth 390, 0 overflowing nodes, ALL GREEN; deployed (admin.css/layout/helpers, `?v=20261207c`, APP_VERSION 0.24.2, `config/db.php` untouched).
 
