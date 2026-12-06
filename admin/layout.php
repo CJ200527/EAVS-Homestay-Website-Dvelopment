@@ -74,7 +74,7 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
 <title><?php echo htmlspecialchars($title); ?> - EAV's Admin</title>
 <link rel="icon" href="../assets/images/logo.jpg">
 <link href="../assets/vendor/bootstrap.min.css?v=20251017" rel="stylesheet">
-<link href="../assets/css/admin.css?v=20261207d" rel="stylesheet">
+<link href="../assets/css/admin.css?v=20261207e" rel="stylesheet">
 <link href="../assets/css/reports.css?v=20261121" rel="stylesheet">
 </head><body<?php $bc=trim(($navi?'navi':($glass?'glass-dash':'')).($theme?' theme-'.$theme:'').($reduce_motion?' reduce-motion':'')); echo $bc?' class="'.$bc.'"':''; ?>>
 <?php if($glass && !$navi): ?><div class="glass-bg"></div><?php endif; ?>

@@ -2,6 +2,9 @@
 
 > Token-saving file. Read this + README.md + AGENTS.md first. Do not re-scan images unless design changes.
 
+## Status (v0.24.4 current, handoff 2026-12-07)
+- **v0.24.4 one-row phone bar:** portrait now matches landscape — burger · title + date · bell · profile photo (photo far right, bell to its left), welcome text hidden on phones. 54 px in both orientations (6% portrait / 14% landscape). Five admin pages scanned, no overflow. ALL GREEN; deployed (admin.css/layout/helpers, `?v=20261207e`, APP_VERSION 0.24.4, db.php untouched).
+
 ## Status (v0.24.3 current, handoff 2026-12-07)
 - **v0.24.3 compact phone header:** the sticky strip measured 211 px (25% of 844) in portrait and 161 px (41% of 390) in landscape, covering the dashboard rows. Compacted ≤860 px: eyebrow hidden, 1.1 rem title, one-line ellipsized date, 36 px burger/bell, 28 px avatar, role badge inline (br hidden); landscape is a single nowrap row with the welcome text hidden. Now 95 px (11%) / 54 px (14%), five admin pages scanned with zero page overflow. ALL GREEN; deployed (admin.css/layout/helpers, `?v=20261207d`, APP_VERSION 0.24.3, db.php untouched).
 

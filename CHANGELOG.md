@@ -1,5 +1,12 @@
 # Changelog — EAV's Homestay
 
+## [v0.24.4] — One-row phone bar in portrait, bell before the profile photo (2026-12-07)
+**Why:** the owner preferred the landscape bar in portrait too, with the bell and profile photo swapped (photo on the far right).
+
+- `assets/css/admin.css` (≤860 px): portrait now uses the same single row as landscape — burger · title + date · bell · profile photo, with the tools pinned right (`flex:0 0 auto`, `margin-left:auto`) and the welcome text hidden. Order is set per child: action buttons, then bell, then the avatar last. Title 1.05 rem, date 0.68 rem on one ellipsized line, 36 px bell/burger, 30 px avatar.
+- The bar is 54 px in both orientations (6% of a portrait screen, 14% of landscape). Five admin pages scanned with no page-wide horizontal overflow; Booking's "New booking" action still lives in the toolbar.
+- Verified: `verify.ps1` ALL GREEN; APP_VERSION 0.24.4, admin.css `?v=20261207e`; deployed live with `config/db.php` untouched.
+
 ## [v0.24.3] — Compact admin header on phones, portrait + landscape (2026-12-07)
 **Why:** on the owner's phone the sticky header took 211 px of an 844 px portrait screen (25%) and 161 px of a 390 px landscape one (41%), hiding the dashboard rows behind it.
 
