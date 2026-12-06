@@ -48,6 +48,27 @@ async function checkAvail(){
 // Payment proof is required for EVERY method now (cash included), so there is no
 // show/hide toggle left to run here.
 
+// PH mobile fields: digits only, 11 of them, shown as "0917 123 4567" while
+// typing and "+63 917 123 4567" once complete. The server re-validates with
+// ph_phone() — this only keeps junk out of the box.
+(function(){
+  function fmt(raw, final){
+    var d=String(raw).replace(/\D+/g,'');
+    if(d.length>2&&d.indexOf('63')===0)d='0'+d.slice(2);
+    else if(d.charAt(0)==='9'&&d.length>1)d='0'+d;
+    d=d.slice(0,11);
+    if(final&&/^09\d{9}$/.test(d))return '+63 '+d.slice(1,4)+' '+d.slice(4,7)+' '+d.slice(7);
+    var out=d.slice(0,4);
+    if(d.length>4)out+=' '+d.slice(4,7);
+    if(d.length>7)out+=' '+d.slice(7,11);
+    return out;
+  }
+  document.querySelectorAll('input[data-ph-phone]').forEach(function(el){
+    el.addEventListener('input',function(){var v=fmt(el.value);if(v!==el.value)el.value=v;});
+    el.addEventListener('blur',function(){var v=fmt(el.value,true);if(v!==el.value)el.value=v;});
+  });
+})();
+
 // Admin curtain: password reveal + submit state (the login page runs its own copy).
 document.addEventListener('click',function(e){
   var t=e.target.closest?e.target.closest('.pw-toggle'):null; if(!t)return;

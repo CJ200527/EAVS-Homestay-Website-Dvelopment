@@ -24,33 +24,103 @@ document.addEventListener('DOMContentLoaded', function () {
     }, 4000);
   });
 });
-// Bell + funnel panels: toggle, outside-click, Escape
+// Bell + funnel panels: toggle, outside-click, Escape. On phones each panel
+// becomes a bottom sheet: it moves to <body> so no card's stacking context can
+// trap or clip it, and a dim backdrop makes dismissal obvious.
 (function () {
+  var backdrop = null;
+  function isPhone() { try { return window.matchMedia('(max-width: 575.98px)').matches; } catch (e) { return false; } }
+  function showBackdrop() {
+    if (!backdrop) { backdrop = document.createElement('div'); backdrop.className = 'pop-backdrop'; document.body.appendChild(backdrop); }
+    document.body.classList.add('pop-open');
+  }
+  function hideBackdrop() {
+    if (backdrop) { backdrop.remove(); backdrop = null; }
+    document.body.classList.remove('pop-open');
+  }
+  function resetPop(p) {
+    p.classList.remove('pop-fixed');
+    ['width', 'left', 'right', 'top', 'bottom', 'max-height'].forEach(function (k) { p.style.removeProperty(k); });
+    if (p.__home && p.parentNode === document.body) p.__home.insertBefore(p, p.__homeNext || null);
+    p.__home = null; p.__homeNext = null;
+  }
+  function placePop(btn, pop) {
+    if (!isPhone()) { resetPop(pop); return; }
+    if (pop.parentNode !== document.body) {
+      pop.__home = pop.parentNode; pop.__homeNext = pop.nextSibling;
+      document.body.appendChild(pop);
+    }
+    pop.classList.add('pop-fixed');
+    showBackdrop();
+  }
   function closePanels() {
-    document.querySelectorAll('.notif-panel.open,.filter-panel.open').forEach(function (p) { p.classList.remove('open'); });
+    document.querySelectorAll('.notif-panel.open,.filter-panel.open').forEach(function (p) { p.classList.remove('open'); resetPop(p); });
     document.querySelectorAll('.notif-bell.open,.filter-btn.open').forEach(function (b) { b.classList.remove('open'); b.setAttribute('aria-expanded', 'false'); });
+    hideBackdrop();
+  }
+  function bindPanel(btn, pop) {
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var will = !pop.classList.contains('open'); closePanels();
+      if (will) placePop(btn, pop);
+      pop.classList.toggle('open', will); btn.classList.toggle('open', will); btn.setAttribute('aria-expanded', will ? 'true' : 'false');
+    });
   }
   document.querySelectorAll('.notif-bell').forEach(function (btn) {
-    btn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      var pop = btn.parentNode.querySelector('.notif-panel'); if (!pop) return;
-      var will = !pop.classList.contains('open'); closePanels();
-      pop.classList.toggle('open', will); btn.classList.toggle('open', will); btn.setAttribute('aria-expanded', will ? 'true' : 'false');
-    });
+    var pop = btn.parentNode.querySelector('.notif-panel'); if (pop) bindPanel(btn, pop);
   });
   document.querySelectorAll('.filter-btn').forEach(function (btn) {
-    btn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      var pop = btn.parentNode.querySelector('.filter-panel'); if (!pop) return;
-      var will = !pop.classList.contains('open'); closePanels();
-      pop.classList.toggle('open', will); btn.classList.toggle('open', will); btn.setAttribute('aria-expanded', will ? 'true' : 'false');
-    });
+    var pop = btn.parentNode.querySelector('.filter-panel'); if (pop) bindPanel(btn, pop);
   });
   document.addEventListener('click', function (e) {
     if (e.target.closest && (e.target.closest('.notif-panel') || e.target.closest('.filter-panel'))) return;
     closePanels();
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePanels(); });
+  // A sheet must not drift or sit behind a modal — close it first.
+  window.addEventListener('scroll', function () { if (isPhone()) closePanels(); }, { passive: true });
+  document.addEventListener('show.bs.modal', closePanels);
+  try { window.matchMedia('(max-width: 575.98px)').addEventListener('change', closePanels); } catch (e) {}
+})();
+// Shrink a huge profile photo in the browser before upload so a slow laptop
+// link cannot time out the POST (the server still re-checks type and size).
+(function () {
+  var input = document.getElementById('nu_photo'); if (!input) return;
+  var hint = document.getElementById('nu_photo_hint');
+  input.addEventListener('change', function () {
+    var f = input.files && input.files[0];
+    if (!f || !/^image\//.test(f.type) || f.size <= 800 * 1024 || typeof DataTransfer === 'undefined') return;
+    var url = URL.createObjectURL(f), img = new Image();
+    img.onload = function () {
+      URL.revokeObjectURL(url);
+      var max = 1200, w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+      if (!w || !h) return;
+      var s = Math.min(1, max / Math.max(w, h));
+      var c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w * s)); c.height = Math.max(1, Math.round(h * s));
+      var g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob(function (blob) {
+        if (!blob || blob.size >= f.size) return;
+        try {
+          var dt = new DataTransfer();
+          dt.items.add(new File([blob], (f.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }));
+          input.files = dt.files;
+        } catch (e) { return; }
+        if (hint) hint.textContent = 'Photo ready — shrunk from ' + Math.round(f.size / 1024) + ' KB to ' + Math.round(blob.size / 1024) + ' KB.';
+      }, 'image/jpeg', 0.85);
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); };
+    img.src = url;
+  });
+})();
+// Create account: one POST per click, even on a slow connection.
+(function () {
+  var form = document.querySelector('#newUser form'); if (!form) return;
+  form.addEventListener('submit', function () {
+    var b = form.querySelector('.eavm-actions .btn-ocean');
+    if (b) { b.disabled = true; b.textContent = 'Creating…'; }
+  });
 })();
 // Bootstrap modals live inside glass cards (backdrop-filter traps fixed
 // positioning), so relocate each modal to <body> when shown.
@@ -327,4 +397,101 @@ document.addEventListener('DOMContentLoaded', function () {
     var r = refs();
     if (r && e.key === 'Escape' && r.pop.classList.contains('is-open')) close();
   });
+})();
+
+// ---- Mobile drawer (v0.22.1) ----------------------------------------------
+// ≤860px: the hamburger in the masthead opens the ocean rail from the left.
+// Backdrop, Escape, link tap and resizing back to desktop all close it.
+(function () {
+  var side = document.getElementById('adSide');
+  var burger = document.getElementById('adBurger');
+  var back = document.getElementById('adNavBackdrop');
+  if (!side || !burger || !back) return;
+  var lastFocus = null;
+  function setOpen(open) {
+    side.classList.toggle('is-open', open);
+    back.classList.toggle('is-open', open);
+    document.body.classList.toggle('nav-open', open);
+    burger.setAttribute('aria-expanded', open ? 'true' : 'false');
+    burger.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+    if (open) {
+      lastFocus = document.activeElement;
+      var first = side.querySelector('.side-link');
+      if (first) first.focus();
+    } else if (lastFocus && lastFocus.focus) {
+      lastFocus.focus(); lastFocus = null;
+    }
+  }
+  burger.addEventListener('click', function () { setOpen(!side.classList.contains('is-open')); });
+  back.addEventListener('click', function () { setOpen(false); });
+  side.addEventListener('click', function (e) { if (e.target.closest('a')) setOpen(false); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && side.classList.contains('is-open')) setOpen(false);
+  });
+  var mq = window.matchMedia('(max-width: 860px)');
+  function onChange() { if (!mq.matches && side.classList.contains('is-open')) setOpen(false); }
+  if (mq.addEventListener) mq.addEventListener('change', onChange);
+  else if (mq.addListener) mq.addListener(onChange);
+})();
+
+// PH mobile fields: digits only, 11 of them, shown as "0917 123 4567" while
+// typing and "+63 917 123 4567" once complete (server re-checks with ph_phone()).
+(function () {
+  function fmt(raw, final) {
+    var d = String(raw).replace(/\D+/g, '');
+    if (d.length > 2 && d.indexOf('63') === 0) d = '0' + d.slice(2);
+    else if (d.charAt(0) === '9' && d.length > 1) d = '0' + d;
+    d = d.slice(0, 11);
+    if (final && /^09\d{9}$/.test(d)) return '+63 ' + d.slice(1, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7);
+    var out = d.slice(0, 4);
+    if (d.length > 4) out += ' ' + d.slice(4, 7);
+    if (d.length > 7) out += ' ' + d.slice(7, 11);
+    return out;
+  }
+  document.querySelectorAll('input[data-ph-phone]').forEach(function (el) {
+    el.addEventListener('input', function () { var v = fmt(el.value); if (v !== el.value) el.value = v; });
+    el.addEventListener('blur', function () { var v = fmt(el.value, true); if (v !== el.value) el.value = v; });
+  });
+})();
+
+// Sticky phone masthead (v0.23.3): shadow only once the strip pins to the top.
+(function () {
+  var strip = document.querySelector('.head-strip');
+  if (!strip) return;
+  function onScroll() { strip.classList.toggle('is-stuck', strip.getBoundingClientRect().top <= 0.5); }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+})();
+
+// Scroll memory (v0.23.4): a refresh or filter reload keeps the admin where they
+// were, and a filtered deep-link (KPI cards) lands on the results table instead
+// of the masthead. The target sits below the sticky phone strip.
+(function () {
+  if (!document.body || !document.body.classList.contains('theme-paper')) return;
+  var key = 'adScroll:' + location.pathname;
+  var strip = document.querySelector('.head-strip');
+  var saved = 0;
+  try { saved = parseInt(sessionStorage.getItem(key) || '', 10) || 0; } catch (e) {}
+  var samePage = false;
+  try { samePage = !!document.referrer && new URL(document.referrer).pathname === location.pathname; } catch (e) {}
+  function pin(y) { if (y > 0) window.scrollTo(0, y); }
+
+  if (samePage && saved > 0) {
+    pin(saved);
+    requestAnimationFrame(function () { pin(saved); });
+    window.addEventListener('load', function () { pin(saved); });
+  } else if (/[?&](filter|paid|bal|q|status|factive|fstatus)=/.test(location.search)) {
+    var wrap = document.querySelector('.bookings-grid, .rooms-grid, .users-grid');
+    wrap = wrap ? (wrap.closest('.ad-card') || wrap) : document.querySelector('.table-responsive');
+    if (wrap) pin(wrap.getBoundingClientRect().top + window.pageYOffset - ((strip ? strip.offsetHeight : 0) + 12));
+  }
+
+  var t = 0;
+  window.addEventListener('scroll', function () {
+    if (t) return;
+    t = setTimeout(function () {
+      t = 0;
+      try { sessionStorage.setItem(key, String(Math.round(window.pageYOffset))); } catch (e) {}
+    }, 150);
+  }, { passive: true });
 })();

@@ -16,18 +16,16 @@ $tcIn = policy_check_in(); $tcOut = policy_check_out(); $tcHold = policy_hold_ho
 </div>
 
 <h3 class="serif">1. Booking &amp; Confirmation</h3>
-<p>Submitting the booking form reserves your dates for <strong><?php echo $tcHold; ?> hours</strong>. During that window the homestay contacts you and verifies your payment. Once verified, your booking stays confirmed and no other guest can book the same room for overlapping dates.</p>
+<p>Submitting the booking form reserves your dates for <strong><?php echo $tcHold; ?> hours</strong>. During that window the homestay contacts you and verifies your payment. Once verified, your booking stays confirmed and no other guest can book the same room for overlapping dates. A receipt is emailed to the address you provide.</p>
 <p><strong>If no payment is verified within <?php echo $tcHold; ?> hours, the hold expires automatically and the dates are released</strong> for other guests. If you still want the room after that, simply book again.</p>
 
 <h3 class="serif">2. Payment</h3>
 <ul>
   <li>Room rate is <strong>₱3,000 per night</strong>, per unit.</li>
-  <li>A <strong>non-refundable reservation fee of ₱<?php echo number_format($tcFee, 0); ?></strong> secures your booking and is part of the total (not an extra charge).</li>
-  <li>To keep your dates, pay the <strong>reservation fee</strong> (Advance) or the <strong>full amount</strong> (Full) and have it verified by staff within <?php echo $tcHold; ?> hours.</li>
-  <li><strong>GCash, Maya and Bank Transfer:</strong> upload a photo or screenshot of the payment when you book (jpg/png/webp, up to 50MB).</li>
-  <li><strong>Cash:</strong> pay at the homestay within the <?php echo $tcHold; ?>-hour window. Staff record the payment and upload the proof for you — no upload is needed from you.</li>
-  <li>The remaining balance is payable on arrival in <strong>Cash</strong>, or by <strong>GCash</strong> or <strong>Maya</strong>.</li>
-  <li>Every payment is verified by staff and recorded in the booking history. Your booking is treated as settled once the homestay has verified payment in full.</li>
+  <li>A <strong>non-refundable reservation fee of ₱<?php echo number_format($tcFee, 0); ?></strong> secures your booking. Only the reservation fee is paid online — the rest of the total is settled at the homestay on arrival.</li>
+  <li><strong>GCash and Bank Transfer only.</strong> Upload a photo or screenshot of the transfer when you book (jpg/png/webp, up to 50MB). Your booking is not reserved without the proof.</li>
+  <li>Staff verify the payment within the <?php echo $tcHold; ?>-hour window and record it in the booking history.</li>
+  <li>The remaining balance is payable on arrival. Your booking is treated as settled once the homestay has verified payment in full.</li>
   <li>If you are already at the homestay and cannot upload anything, staff can create the booking on your behalf and attach the proof for you. Just ask.</li>
 </ul>
 
@@ -54,7 +52,7 @@ $tcIn = policy_check_in(); $tcOut = policy_check_out(); $tcHold = policy_hold_ho
 
 <h3 class="serif">5. House Rules</h3>
 <ul>
-  <li>Maximum <strong>6 guests per unit</strong>. Additional or unregistered guests are not permitted.</li>
+  <li>Maximum <strong>10 guests per unit</strong>. Additional or unregistered guests are not permitted.</li>
   <li>The unit is <strong>strictly non-smoking</strong>.</li>
   <li>No parties or events.</li>
   <li><strong>Free Wi-Fi</strong> is provided throughout the homestay. Network details are given to you at check-in.</li>
@@ -70,7 +68,7 @@ $tcIn = policy_check_in(); $tcOut = policy_check_out(); $tcHold = policy_hold_ho
 <p>If the homestay cancels your booking for any reason, <strong>any amount you have paid is refunded in full</strong>.</p>
 
 <h3 class="serif">8. Privacy</h3>
-<p>To administer your stay we collect only what is required: <strong>your name, mobile number, number of guests, selected room and dates, and any payment screenshot you upload.</strong> We do <strong>not</strong> collect or store your email address. Your information is used solely to process and administer your booking and is not shared with third parties, except where required by law.</p>
+<p>To administer your stay we collect only what is required: <strong>your name, mobile number, email address, number of guests, selected room and dates, and any payment screenshot you upload.</strong> Your email is used only to send your booking receipt. Your information is used solely to process and administer your booking and is not shared with third parties, except where required by law.</p>
 
 <h3 class="serif">9. Liability</h3>
 <p>The homestay is not liable for loss of personal property, or for interruptions to utilities or services beyond our reasonable control.</p>

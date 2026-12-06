@@ -12,7 +12,7 @@ const HOLD_HOURS = 24;   // unverified bookings release their dates after this
 // which is a single value that matches no row and silently disables the guard.
 const BLOCKING_STATUSES = ['Confirmed', 'CheckedIn'];
 function blocking_status_sql() { return "'" . implode("','", BLOCKING_STATUSES) . "'"; }
-const APP_VERSION = '0.21.0';
+const APP_VERSION = '0.23.6';
 
 // ---- System settings (admin Settings page; DB overrides the constants above) --
 function settings_all() {
@@ -202,6 +202,48 @@ function room_bed_label($room) {
     $bed = trim((string)($room['bed_type'] ?? ''));
     return $bed !== '' ? $bed : 'Ask us';
 }
+// Room-tour sections. "room" is the catch-all interior/bedroom group.
+function room_area_options() {
+    return [
+        'room'     => 'Bedroom / interior',
+        'outside'  => 'Outside view',
+        'dining'   => 'Dining area',
+        'bathroom' => 'Bathroom',
+        'kitchen'  => 'Kitchen',
+    ];
+}
+function room_area_label($area) {
+    $o = room_area_options();
+    return $o[$area] ?? $o['room'];
+}
+// Rows include the optional area; legacy rows fall back to their filename.
+function room_gallery_rows($conn, $roomId) {
+    if (!$conn || !($conn instanceof mysqli)) return [];
+    $st = $conn->prepare("SELECT id,path,area FROM room_images WHERE room_id=? ORDER BY sort_order,id");
+    if (!$st) return [];
+    $id = (int)$roomId;
+    $st->bind_param('i', $id); $st->execute();
+    $rows = $st->get_result()->fetch_all(MYSQLI_ASSOC);
+    $st->close();
+    return $rows;
+}
+function room_photo_area($row) {
+    $a = strtolower(trim((string)($row['area'] ?? '')));
+    if ($a !== '' && $a !== 'room' && array_key_exists($a, room_area_options())) return $a;
+    $p = strtolower((string)($row['path'] ?? ''));
+    if (strpos($p, 'dining') !== false) return 'dining';
+    if (strpos($p, 'bath') !== false || preg_match('/\bcr\b|comfort/', $p)) return 'bathroom';
+    if (strpos($p, 'kitchen') !== false) return 'kitchen';
+    if (strpos($p, 'front') !== false || strpos($p, 'outside') !== false || strpos($p, 'exterior') !== false) return 'outside';
+    return 'room';
+}
+function room_area_photos($conn, $room, $area) {
+    $out = [];
+    foreach (room_gallery_rows($conn, $room['id'] ?? 0) as $row) {
+        if (room_photo_area($row) === $area) $out[] = $row['path'];
+    }
+    return $out;
+}
 // Display name from the profile parts: "Juan A. Dela Cruz".
 function admin_full_name($first, $mi, $last) {
     $first = trim((string)$first);
@@ -254,4 +296,187 @@ function toast_script($msgs, $cat = 'error') {
              . json_encode($cat) . ');';
     }
     return $js === '' ? '' : '<script>document.addEventListener("DOMContentLoaded",function(){' . $js . '});</script>';
+}
+// Plain-text receipt sent after a guest booking. Local XAMPP has no mail
+// server, so it returns false there and the on-screen receipt remains the copy.
+function booking_receipt_mail($conn, $bookingId) {
+    $id = (int)$bookingId;
+    $st = $conn->prepare("SELECT b.*, r.room_name FROM bookings b JOIN rooms r ON r.id=b.room_id WHERE b.id=?");
+    if (!$st) return false;
+    $st->bind_param('i', $id); $st->execute();
+    $b = $st->get_result()->fetch_assoc(); $st->close();
+    if (!$b) return false;
+    $to = trim((string)($b['email'] ?? ''));
+    if ($to === '' || !filter_var($to, FILTER_VALIDATE_EMAIL)) return false;
+
+    // Never route SMTP off this demo machine; the live host is the sender.
+    $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+    $host = preg_replace('/:\d+$/', '', $host);
+    $host = preg_replace('/[^a-z0-9.\-]/', '', $host);
+    if ($host === '' || in_array($host, ['localhost', '127.0.0.1', '::1'], true)) return false;
+
+    $site = preg_replace('/[\r\n]+/', ' ', site_info('name'));
+    $addr = site_info('address');
+    $phone = site_info('phone');
+    $reply = site_info('email');
+    $from = 'no-reply@' . $host;
+    $name = preg_replace('/[\r\n]+/', ' ', (string)$b['guest_name']);
+    $nn = nights_between($b['check_in'], $b['check_out']);
+    $paid = (float)$b['amount_paid'];
+    $bal = max(0, (float)$b['total_amount'] - $paid);
+    $subject = 'Booking confirmed #' . $id . ' — ' . $site;
+    $body = implode("\r\n", [
+        'Hello ' . $name . ',',
+        '',
+        'Your booking is confirmed. Your dates are now reserved for ' . policy_hold_hours() . ' hours while we verify your reservation fee.',
+        '',
+        'Reference: #' . $id,
+        'Room: ' . $b['room_name'],
+        'Check-in: ' . date('M j, Y', strtotime($b['check_in'])) . ' (from ' . policy_check_in() . ')',
+        'Check-out: ' . date('M j, Y', strtotime($b['check_out'])) . ' (by ' . policy_check_out() . ')',
+        'Nights: ' . $nn,
+        'Guests: ' . (int)$b['num_guests'],
+        '',
+        'Total: ' . peso($b['total_amount']),
+        'Reservation fee: ' . peso($b['reservation_fee']) . ' (non-refundable once paid)',
+        'Payment method: ' . $b['payment_method'],
+        'Payment option: ' . $b['payment_type'],
+        'Paid so far: ' . peso($paid),
+        'Balance on arrival: ' . peso($bal),
+        'Payment status: ' . $b['payment_status'],
+        '',
+        'Keep this email as your receipt. Present it on arrival.',
+        '',
+        $site,
+        $addr,
+        $phone,
+    ]);
+    $headers = "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n";
+    $headers .= 'From: ' . $site . ' <' . $from . ">\r\n";
+    if (filter_var($reply, FILTER_VALIDATE_EMAIL)) $headers .= 'Reply-To: ' . $reply . "\r\n";
+    return @mail($to, $subject, $body, $headers);
+}
+// ---------------------------------------------------------------------------
+// Admin alert emails (v0.23.5). Sent to every active, approved account that
+// has a real email address. The local demo host cannot deliver mail, so these
+// return 0 there; the same news is shown in the in-app briefing popup.
+// ---------------------------------------------------------------------------
+function site_base_url() {
+    $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+    $host = preg_replace('/:\d+$/', '', $host);
+    $host = preg_replace('/[^a-z0-9.\-]/', '', $host);
+    if ($host === '' || in_array($host, ['localhost', '127.0.0.1', '::1'], true)) return '';
+    return 'https://' . $host;
+}
+function alert_recipients($conn) {
+    $out = [];
+    if (!($conn instanceof mysqli) || $conn->connect_error) return $out;
+    $rs = $conn->query("SELECT email FROM admins WHERE active=1 AND pending=0 AND email IS NOT NULL AND email<>''");
+    if ($rs) while ($r = $rs->fetch_assoc()) {
+        $e = trim((string)$r['email']);
+        if (filter_var($e, FILTER_VALIDATE_EMAIL) && !in_array($e, $out, true)) $out[] = $e;
+    }
+    return $out;
+}
+function alert_mail($conn, $subject, $body) {
+    if (!setting_bool('alert_email', true)) return 0;
+    $base = site_base_url();
+    if ($base === '') return 0;
+    $to = alert_recipients($conn);
+    if (!$to) return 0;
+    $site = preg_replace('/[\r\n]+/', ' ', site_info('name'));
+    $reply = site_info('email');
+    $headers = "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n";
+    $headers .= 'From: ' . $site . ' <no-reply@' . substr($base, 8) . ">\r\n";
+    if (filter_var($reply, FILTER_VALIDATE_EMAIL)) $headers .= 'Reply-To: ' . $reply . "\r\n";
+    $subject = preg_replace('/[\r\n]+/', ' ', $site . ' · ' . $subject);
+    $sent = 0;
+    foreach ($to as $addr) if (@mail($addr, $subject, $body, $headers)) $sent++;
+    return $sent;
+}
+function booking_ref($id) { return 'BKNG-' . str_pad((string)(int)$id, 3, '0', STR_PAD_LEFT); }
+function alert_new_booking($conn, $bookingId, $source = 'guest') {
+    if (!setting_bool('alert_booking', true)) return 0;
+    $st = $conn->prepare("SELECT b.*, r.room_name FROM bookings b JOIN rooms r ON r.id=b.room_id WHERE b.id=?");
+    if (!$st) return 0;
+    $st->bind_param('i', $bookingId); $st->execute();
+    $b = $st->get_result()->fetch_assoc(); $st->close();
+    if (!$b) return 0;
+    $walk = $source === 'walk-in';
+    $kind = $walk ? 'Walk-in booking' : 'New booking';
+    $nn = nights_between($b['check_in'], $b['check_out']);
+    $pay = $walk
+        ? 'Payment: ' . $b['payment_method'] . ' · ' . $b['payment_status']
+        : 'Payment proof: ' . ($b['proof_image'] ? 'attached — verify it in the booking desk' : 'not uploaded yet');
+    $link = site_base_url();
+    $subject = $kind . ' ' . booking_ref($b['id']) . ' — ' . $b['guest_name'];
+    $body = implode("\r\n", [
+        $kind . ' was created' . ($walk ? ' at the front desk.' : ' on the website.'),
+        '',
+        'Reference: ' . booking_ref($b['id']),
+        'Guest: ' . $b['guest_name'],
+        'Phone: ' . ($b['phone'] ?: '—'),
+        'Email: ' . ($b['email'] ?: '—'),
+        'Room: ' . $b['room_name'],
+        'Check-in: ' . date('M j, Y', strtotime($b['check_in'])) . ' (from ' . policy_check_in() . ')',
+        'Check-out: ' . date('M j, Y', strtotime($b['check_out'])) . ' (by ' . policy_check_out() . ')',
+        'Nights: ' . $nn . ' · Guests: ' . (int)$b['num_guests'],
+        '',
+        'Total: ' . peso($b['total_amount']) . ' · Reservation fee: ' . peso($b['reservation_fee']),
+        $pay,
+        '',
+        $link !== '' ? 'Open the booking desk: ' . $link . '/admin/bookings.php' : '',
+        '',
+        site_info('name'),
+    ]);
+    return alert_mail($conn, $subject, $body);
+}
+function alert_signin($conn, array $a) {
+    if (!setting_bool('alert_signin', true)) return 0;
+    $who = admin_full_name($a['first_name'] ?? '', $a['mi'] ?? '', $a['last_name'] ?? '');
+    if ($who === '') $who = trim((string)($a['name'] ?? '')) ?: (string)($a['username'] ?? 'Admin');
+    $ua = substr(preg_replace('/[\r\n]+/', ' ', (string)($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 120);
+    $body = implode("\r\n", [
+        $who . ' (' . role_label($a['role'] ?? 'staff') . ') signed in to the admin.',
+        '',
+        'Time: ' . date('M j, Y g:i a'),
+        'IP: ' . ($_SERVER['REMOTE_ADDR'] ?? '—'),
+        'Device: ' . ($ua ?: '—'),
+        '',
+        'If this was not you, change the password and deactivate the account.',
+        '',
+        site_info('name'),
+    ]);
+    return alert_mail($conn, 'Admin sign-in: ' . $who, $body);
+}
+function alert_checkin_reminders($conn) {
+    if (!setting_bool('alert_checkin', true)) return 0;
+    $rs = $conn->query("SELECT b.*, r.room_name FROM bookings b JOIN rooms r ON r.id=b.room_id
+        WHERE b.check_in=CURDATE() AND b.booking_status IN ('Confirmed','CheckedIn')
+          AND (b.checkin_reminded_on IS NULL OR b.checkin_reminded_on<>CURDATE())
+        ORDER BY b.check_in");
+    if (!$rs) return 0;
+    $sent = 0;
+    while ($b = $rs->fetch_assoc()) {
+        $subject = 'Check-in today: ' . booking_ref($b['id']) . ' — ' . $b['guest_name'];
+        $body = implode("\r\n", [
+            $b['guest_name'] . ' arrives today at ' . $b['room_name'] . '.',
+            '',
+            'Reference: ' . booking_ref($b['id']),
+            'Check-in from: ' . policy_check_in(),
+            'Guests: ' . (int)$b['num_guests'],
+            'Phone: ' . ($b['phone'] ?: '—'),
+            'Payment: ' . $b['payment_status'] . ' · ' . $b['booking_status'],
+            '',
+            'Settle the balance on arrival, then check the guest in from the booking desk.',
+            '',
+            site_info('name'),
+        ]);
+        if (alert_mail($conn, $subject, $body) > 0) {
+            $up = $conn->prepare("UPDATE bookings SET checkin_reminded_on=CURDATE() WHERE id=?");
+            $up->bind_param('i', $b['id']); $up->execute(); $up->close();
+            $sent++;
+        }
+    }
+    return $sent;
 }

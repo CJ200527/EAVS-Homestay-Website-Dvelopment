@@ -4,8 +4,8 @@ $today=date('Y-m-d');
 $rooms = $conn->query("SELECT * FROM rooms WHERE status='active'")->fetch_all(MYSQLI_ASSOC);
 $errors=[];
 $pref=['room_id'=>(int)($_GET['room_id']??1),'check_in'=>trim((string)($_GET['check_in']??'')),'check_out'=>trim((string)($_GET['check_out']??'')),
-       'guest_name'=>'','phone'=>'','num_guests'=>2,
-       'payment_type'=>'Advance','payment_method'=>'Cash','agree'=>''];
+       'guest_name'=>'','phone'=>'','email'=>'','num_guests'=>2,
+       'payment_type'=>'Advance','payment_method'=>'GCash','agree'=>''];
 $createdId=0;
 if($_SERVER['REQUEST_METHOD']==='POST'){
   // Keep every submitted value so a validation failure never wipes the form.
@@ -15,36 +15,38 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     'check_out'=>trim((string)($_POST['check_out']??'')),
     'guest_name'=>trim((string)($_POST['guest_name']??'')),
     'phone'=>trim((string)($_POST['phone']??'')),
+    'email'=>trim((string)($_POST['email']??'')),
     'num_guests'=>(int)($_POST['num_guests']??2),
-    'payment_type'=>(string)($_POST['payment_type']??'Advance'),
-    'payment_method'=>(string)($_POST['payment_method']??'Cash'),
+    'payment_type'=>'Advance',
+    'payment_method'=>(string)($_POST['payment_method']??'GCash'),
     'agree'=>!empty($_POST['agree_terms'])?'1':'',
   ]);
   $room_id=(int)$pref['room_id']; $name=$pref['guest_name']; $phone=$pref['phone'];
-  $guests=$pref['num_guests']; $ci=$pref['check_in']; $co=$pref['check_out'];
-  $ptype=$pref['payment_type']; $pmethod=$pref['payment_method'];
+  $email=$pref['email']; $guests=$pref['num_guests']; $ci=$pref['check_in']; $co=$pref['check_out'];
+  $ptype='Advance'; $pmethod=$pref['payment_method'];
+
+  $st=$conn->prepare("SELECT * FROM rooms WHERE id=?");$st->bind_param('i',$room_id);$st->execute();
+  $room=$st->get_result()->fetch_assoc(); if(!$room||($room['status']??'active')!=='active')$errors[]='Room not available.';
+  $roomCap = $room ? max(1,(int)$room['capacity']) : 1;
 
   if(strlen($name)<2)$errors[]='Enter full name.';
-  if(strlen($phone)<7)$errors[]='Enter valid phone number.';
+  $phoneNorm = ph_phone($phone);
+  if($phoneNorm === null)$errors[]='Enter a valid PH mobile number (11 digits, e.g. 0917 123 4567).';
+  else $phone = $phoneNorm; // stored once, as +63 9XX XXX XXXX
+  if(!filter_var($email, FILTER_VALIDATE_EMAIL))$errors[]='Enter a valid email address — your receipt is sent there.';
   if($ci===''||$co==='')$errors[]='Select your check-in and check-out dates.';
   elseif(!valid_ymd($ci)||!valid_ymd($co))$errors[]='Enter valid check-in and check-out dates.';
   elseif($ci<$today)$errors[]='Check-in date cannot be in the past.';
   elseif($ci>=$co)$errors[]='Check-out must be after check-in.';
-  if($guests<1||$guests>12)$errors[]='Number of guests must be between 1 and 12.';
-  if(!in_array($ptype,['Advance','Full']))$errors[]='Invalid payment option.';
-  if(!in_array($pmethod,['Cash','GCash','Maya','Bank']))$errors[]='Invalid payment method.';
+  if($guests<1||$guests>$roomCap)$errors[]='Number of guests must be between 1 and '.$roomCap.'.';
+  if(!in_array($pmethod,['GCash','Bank']))$errors[]='Invalid payment method.';
   // Terms gate is enforced SERVER-SIDE; the checkbox attribute alone is bypassable.
   if(empty($pref['agree']))$errors[]='You must agree to the Terms & Conditions to continue.';
 
-  $st=$conn->prepare("SELECT * FROM rooms WHERE id=?");$st->bind_param('i',$room_id);$st->execute();
-  $room=$st->get_result()->fetch_assoc(); if(!$room||($room['status']??'active')!=='active')$errors[]='Room not available.';
-
-  // Digital payments need evidence at booking time. Cash is collected face-to-face
-  // by staff, who upload the proof and record it in the ledger when they receive it.
+  // Every guest booking pays online, so the payment proof is always required.
   $proof=null;
   if(!$errors){
-    $needsProof = in_array($pmethod,['GCash','Maya','Bank'],true);
-    if($needsProof && empty($_FILES['proof']['name'])) $errors[]='Upload a photo or screenshot of your GCash/Maya/Bank payment.';
+    if(empty($_FILES['proof']['name'])) $errors[]='Upload a photo or screenshot of your GCash or bank transfer payment.';
     if(!empty($_FILES['proof']['name'])){
       $proofErr='';
       $proof=money_store_proof($_FILES['proof'],$proofErr,'guest');
@@ -55,7 +57,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   if(!$errors){
     $nights=nights_between($ci,$co); $total=$nights*(float)$room['price_per_night'];
     // Booking reserves dates, not money: amount_paid stays 0 until staff verify a
-    // payment. The chosen option (Advance/Full) is the guest's intent.
+    // payment. Guests always pay the reservation fee only (Advance).
     $fee=policy_fee();      // bind_param needs a variable, not a constant
     $hold=policy_hold_hours();
 
@@ -68,8 +70,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
       $conn->rollback();
       $errors[]='Sorry, those dates were just taken. Please pick different dates.';
     } else {
-      $ins=$conn->prepare("INSERT INTO bookings (room_id,guest_name,phone,num_guests,check_in,check_out,total_amount,reservation_fee,amount_paid,payment_type,payment_method,payment_status,proof_image,booking_status,hold_expires_at) VALUES (?,?,?,?,?,?,?,?,0,?,?,'Unpaid',?,'Confirmed',DATE_ADD(NOW(), INTERVAL ? HOUR))");
-      $ins->bind_param('ississddsssi',$room_id,$name,$phone,$guests,$ci,$co,$total,$fee,$ptype,$pmethod,$proof,$hold);
+      $ins=$conn->prepare("INSERT INTO bookings (room_id,guest_name,phone,email,num_guests,check_in,check_out,total_amount,reservation_fee,amount_paid,payment_type,payment_method,payment_status,proof_image,booking_status,hold_expires_at) VALUES (?,?,?,?,?,?,?,?,?,0,?,?,'Unpaid',?,'Confirmed',DATE_ADD(NOW(), INTERVAL ? HOUR))");
+      $ins->bind_param('isssissddsssi',$room_id,$name,$phone,$email,$guests,$ci,$co,$total,$fee,$ptype,$pmethod,$proof,$hold);
       if(!$ins->execute()){ $conn->rollback(); $errors[]='Could not save your booking. Please try again.'; }
       else {
         $bid=$ins->insert_id;
@@ -78,7 +80,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         if (!isset($_SESSION['booking_receipts']) || !is_array($_SESSION['booking_receipts'])) $_SESSION['booking_receipts'] = [];
         $_SESSION['booking_receipts'][$bid] = time();
         if (count($_SESSION['booking_receipts']) > 10) $_SESSION['booking_receipts'] = array_slice($_SESSION['booking_receipts'], -10, null, true);
-        $conn->commit(); header("Location: booking-success.php?id=".$bid); exit;
+        $conn->commit();
+        alert_new_booking($conn, $bid, 'guest');
+        header("Location: booking-success.php?id=".$bid); exit;
       }
     }
   }
@@ -111,7 +115,7 @@ $sumNights = $datesOk ? nights_between($pref['check_in'], $pref['check_out']) : 
 $sumTotal = $sel ? $sumNights * (float)$sel['price_per_night'] : 0;
 $sumFee = $sumTotal > 0 ? min(policy_fee(), $sumTotal) : 0;
 $sumBalance = max(0, $sumTotal - $sumFee);
-$sumGuests = min(12, max(1, (int)$pref['num_guests']));
+$sumGuests = min($sel ? max(1, (int)$sel['capacity']) : 12, max(1, (int)$pref['num_guests']));
 $selPriceFmt = $sel ? peso($sel['price_per_night']) : '—';
 $selCap = $sel ? (int)$sel['capacity'] : 0;
 $selBed = $sel ? room_bed_label($sel) : '—';
@@ -125,8 +129,8 @@ $sumTotalFmt = $sumNights ? peso($sumTotal) : '—';
 $sumFeeFmt = $sumNights ? peso($sumFee) : '—';
 $sumBalanceFmt = $sumNights ? peso($sumBalance) : '—';
 $sumRoomMeta = $sel ? 'Up to '.$selCap.' guests · '.$selBed : 'Choose a room';
-$sumPay = $pref['payment_type'].' · '.$pref['payment_method']
-  .($sumNights ? ' · '.($pref['payment_type']==='Advance' ? $sumFeeFmt : $sumTotalFmt).' now' : '');
+$sumPay = 'Advance · '.$pref['payment_method']
+  .($sumNights ? ' · '.$sumFeeFmt.' now' : '');
 $sumTermsOk = $pref['agree']==='1';
 ?>
 <!-- BOOKING HERO -->
@@ -197,7 +201,7 @@ $sumTermsOk = $pref['agree']==='1';
         <span class="booking-step-num">2</span>
         <div>
           <h2 class="serif">Your details</h2>
-          <p>We only need your name and phone number — no account required.</p>
+          <p>We need your name, phone and email — your receipt is sent to that email.</p>
         </div>
       </div>
       <div class="row g-3">
@@ -215,19 +219,25 @@ $sumTermsOk = $pref['agree']==='1';
             <span>Check-in from <?php echo esc(policy_check_in()); ?> · check-out by <?php echo esc(policy_check_out()); ?></span>
           </div>
         </div>
-        <div class="col-md-7">
+        <div class="col-md-6">
           <label class="form-label" for="guest_name">Full Name</label>
           <input id="guest_name" name="guest_name" class="form-control" autocomplete="off" spellcheck="false" required value="<?php echo esc($pref['guest_name']); ?>">
         </div>
-        <div class="col-md-5">
-          <label class="form-label" for="phone">Phone</label>
-          <input id="phone" name="phone" class="form-control" autocomplete="off" inputmode="tel" required placeholder="+63 ..." value="<?php echo esc($pref['phone']); ?>">
-        </div>
         <div class="col-md-6">
+          <label class="form-label" for="phone">Phone</label>
+          <input id="phone" name="phone" class="form-control" autocomplete="off" inputmode="numeric" required maxlength="17" data-ph-phone placeholder="0917 123 4567" value="<?php echo esc($pref['phone']); ?>">
+          <small class="text-muted">PH mobile only — 11 digits starting with 09.</small>
+        </div>
+        <div class="col-md-8">
+          <label class="form-label" for="email">Email</label>
+          <input id="email" type="email" name="email" class="form-control" autocomplete="off" spellcheck="false" required placeholder="you@example.com" value="<?php echo esc($pref['email']); ?>">
+          <small class="text-muted">Your booking receipt is emailed here after you submit.</small>
+        </div>
+        <div class="col-md-4">
           <label class="form-label" for="num_guests">Guests</label>
           <div class="guest-stepper">
             <button type="button" class="step-btn" data-step="-1" aria-label="Fewer guests">−</button>
-            <input id="num_guests" type="number" name="num_guests" min="1" max="12" class="form-control" required value="<?php echo (int)$pref['num_guests']; ?>">
+            <input id="num_guests" type="number" name="num_guests" min="1" max="<?php echo $selCap ?: 12; ?>" class="form-control" required value="<?php echo (int)$pref['num_guests']; ?>">
             <button type="button" class="step-btn" data-step="1" aria-label="More guests">+</button>
           </div>
         </div>
@@ -247,28 +257,16 @@ $sumTermsOk = $pref['agree']==='1';
 
       <div class="payment-block">
         <span class="mini-label">Payment option</span>
-        <div class="seg" role="radiogroup" aria-label="Payment option">
-          <div class="seg-option">
-            <input type="radio" name="payment_type" id="pt-advance" value="Advance" <?php echo $pref['payment_type']==='Advance'?'checked':''; ?>>
-            <label for="pt-advance"><b>Advance</b><small>₱<?php echo number_format(policy_fee(),0); ?> reservation fee only</small></label>
-          </div>
-          <div class="seg-option">
-            <input type="radio" name="payment_type" id="pt-full" value="Full" <?php echo $pref['payment_type']==='Full'?'checked':''; ?>>
-            <label for="pt-full"><b>Full</b><small>Pay the whole stay now</small></label>
-          </div>
+        <div class="advance-lock">
+          <span class="advance-lock__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>
+          <span><b>Reservation fee only</b><small>Pay <?php echo peso(policy_fee()); ?> now to lock your dates. The balance is settled on arrival.</small></span>
         </div>
+        <input type="hidden" name="payment_type" value="Advance">
       </div>
 
       <div class="payment-block">
         <span class="mini-label">Pay via</span>
-        <div class="pay-grid" role="radiogroup" aria-label="Payment method">
-          <div class="pay-option">
-            <input class="pay-input" type="radio" name="payment_method" id="pm-cash" value="Cash" <?php echo $pref['payment_method']==='Cash'?'checked':''; ?>>
-            <label class="pay-card" for="pm-cash">
-              <span class="pay-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 12h.01M18 12h.01"/></svg></span>
-              <b>Cash</b><small>Pay at the desk</small>
-            </label>
-          </div>
+        <div class="pay-grid pay-grid--two" role="radiogroup" aria-label="Payment method">
           <div class="pay-option">
             <input class="pay-input" type="radio" name="payment_method" id="pm-gcash" value="GCash" <?php echo $pref['payment_method']==='GCash'?'checked':''; ?>>
             <label class="pay-card" for="pm-gcash">
@@ -277,17 +275,10 @@ $sumTermsOk = $pref['agree']==='1';
             </label>
           </div>
           <div class="pay-option">
-            <input class="pay-input" type="radio" name="payment_method" id="pm-maya" value="Maya" <?php echo $pref['payment_method']==='Maya'?'checked':''; ?>>
-            <label class="pay-card" for="pm-maya">
-              <span class="pay-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></svg></span>
-              <b>Maya</b><small>Send proof</small>
-            </label>
-          </div>
-          <div class="pay-option">
             <input class="pay-input" type="radio" name="payment_method" id="pm-bank" value="Bank" <?php echo $pref['payment_method']==='Bank'?'checked':''; ?>>
             <label class="pay-card" for="pm-bank">
               <span class="pay-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V10M9 21V10M15 21V10M19 21V10M2 10l10-6 10 6"/></svg></span>
-              <b>Bank</b><small>Transfer proof</small>
+              <b>Bank transfer</b><small>Transfer proof</small>
             </label>
           </div>
         </div>
@@ -296,11 +287,11 @@ $sumTermsOk = $pref['agree']==='1';
       <div class="payment-block">
         <span class="mini-label">Payment proof</span>
         <label class="proof-drop" for="proofInput" id="proofDrop">
-          <input class="proof-input" type="file" id="proofInput" name="proof" accept="image/*">
+          <input class="proof-input" type="file" id="proofInput" name="proof" accept="image/*" required>
           <span class="proof-drop__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></span>
           <span class="proof-drop__text">
             <b>Upload payment proof</b>
-            <small id="proofHint">Optional for cash — staff record your payment when you arrive.</small>
+            <small id="proofHint">Required — your GCash or bank transfer receipt (jpg/png/webp, up to 50MB).</small>
           </span>
           <span class="proof-name" id="proofName"></span>
           <img class="proof-preview" id="proofPreview" alt="Payment proof preview" hidden>
@@ -411,15 +402,22 @@ function paintRoom(){
     const chips = [`Up to ${r.cap} guests`, r.bed].concat((r.amenities || []).slice(0, 4));
     facts.innerHTML = chips.map(t => `<span class="fact-chip">${escJS(t)}</span>`).join('');
   }
+  // Guest count can never exceed the selected room's capacity.
+  const g = byId('num_guests');
+  if(g){
+    g.max = r.cap;
+    const v = parseInt(g.value || '2', 10) || 2;
+    if(v > r.cap) g.value = r.cap;
+  }
   paintSummary();
 }
 function paintSummary(){
   const r = selRoom(); if(!r) return;
   const ci = byId('check_in').value, co = byId('check_out').value;
   const nights = nightsBetween();
-  const guests = Math.min(12, Math.max(1, parseInt(byId('num_guests').value || '2', 10) || 2));
-  const pt = checkedValue('payment_type', 'Advance');
-  const pm = checkedValue('payment_method', 'Cash');
+  const guests = Math.min(r.cap, Math.max(1, parseInt(byId('num_guests').value || '2', 10) || 2));
+  const pt = 'Advance';
+  const pm = checkedValue('payment_method', 'GCash');
   const terms = byId('agreeChk').checked;
   byId('summaryGuests').textContent = guests + (guests === 1 ? ' guest' : ' guests');
   byId('summaryNights').textContent = nights ? nights + (nights === 1 ? ' night' : ' nights') : '—';
@@ -431,9 +429,7 @@ function paintSummary(){
     byId('summaryTotal').textContent = money(total);
     byId('summaryFee').textContent = money(fee);
     byId('summaryBalance').textContent = money(bal);
-    byId('summaryPay').textContent = pt === 'Advance'
-      ? `Advance · ${money(fee)} now · ${pm}`
-      : `Full · ${money(total)} now · ${pm}`;
+    byId('summaryPay').textContent = `Advance · ${money(fee)} now · ${pm}`;
   } else {
     byId('summaryDates').textContent = 'Select dates';
     byId('nightsPill').textContent = 'Select dates';
@@ -451,12 +447,9 @@ function paintSummary(){
 function syncProof(){
   const input = byId('proofInput'), hint = byId('proofHint'), drop = byId('proofDrop');
   if(!input) return;
-  const digital = checkedValue('payment_method', 'Cash') !== 'Cash';
-  input.required = digital;
-  if(hint) hint.textContent = digital
-    ? 'Required for GCash, Maya and Bank. jpg/png/webp, up to 50MB.'
-    : 'Optional for cash — staff record your payment when you arrive.';
-  if(drop) drop.classList.toggle('is-required', digital);
+  input.required = true;
+  if(hint) hint.textContent = 'Required — your GCash or bank transfer receipt (jpg/png/webp, up to 50MB).';
+  if(drop) drop.classList.add('is-required');
 }
 let proofUrl = '';
 function showProof(file){
@@ -527,21 +520,24 @@ document.querySelectorAll('input[name="room_id"]').forEach(el => el.addEventList
 });
 byId('num_guests').addEventListener('input', paintSummary);
 byId('num_guests').addEventListener('change', function(){
+  const r = selRoom();
+  const cap = r ? r.cap : 12;
   let v = parseInt(this.value || '2', 10) || 2;
-  v = Math.min(12, Math.max(1, v));
+  v = Math.min(cap, Math.max(1, v));
   this.value = v;
   paintSummary();
 });
 document.querySelectorAll('.step-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     const input = byId('num_guests');
+    const r = selRoom();
+    const cap = r ? r.cap : 12;
     let v = parseInt(input.value || '2', 10) || 2;
-    v = Math.min(12, Math.max(1, v + Number(btn.dataset.step)));
+    v = Math.min(cap, Math.max(1, v + Number(btn.dataset.step)));
     input.value = v;
     paintSummary();
   });
 });
-document.querySelectorAll('input[name="payment_type"]').forEach(el => el.addEventListener('change', paintSummary));
 document.querySelectorAll('input[name="payment_method"]').forEach(el => el.addEventListener('change', () => { syncProof(); paintSummary(); }));
 byId('proofInput').addEventListener('change', function(){ showProof(this.files[0]); });
 const proofDrop = byId('proofDrop');

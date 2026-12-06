@@ -17,7 +17,7 @@ $tabs = [
   'homestay' => ['Homestay', 'Public name and contact', 'a-home'],
   'booking' => ['Booking rules', 'Times, fee and hold', 'a-cal'],
   'alerts' => ['Alerts & access', 'Bell and sign-in safety', 'a-shield'],
-  'preferences' => ['Preferences', 'Motion and start page', 'a-sliders'],
+  'preferences' => ['Preferences', 'Motion, sound and start page', 'a-sliders'],
   'system' => ['System health', 'Versions and storage', 'a-server'],
 ];
 $ownerOnly = ['homestay', 'booking', 'alerts'];
@@ -156,6 +156,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['save'] ?? '') === 'alerts'
       'notif_payment' => !empty($_POST['notif_payment']) ? '1' : '0',
       'notif_arrivals' => !empty($_POST['notif_arrivals']) ? '1' : '0',
       'notif_departures' => !empty($_POST['notif_departures']) ? '1' : '0',
+      'alert_email' => !empty($_POST['alert_email']) ? '1' : '0',
+      'alert_booking' => !empty($_POST['alert_booking']) ? '1' : '0',
+      'alert_checkin' => !empty($_POST['alert_checkin']) ? '1' : '0',
+      'alert_signin' => !empty($_POST['alert_signin']) ? '1' : '0',
       'login_max_attempts' => (string)$aMax,
       'login_lock_seconds' => (string)$aLock,
       'session_idle_minutes' => (string)$aIdle,
@@ -168,9 +172,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['save'] ?? '') === 'alerts'
 /* ---------------- POST: preferences ---------------- */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['save'] ?? '') === 'preferences') {
   $rm = !empty($_POST['reduce_motion']) ? 1 : 0;
+  $ch = !empty($_POST['chime']) ? 1 : 0;
   $sp = ($_POST['start_page'] ?? 'dashboard') === 'bookings' ? 'bookings' : 'dashboard';
-  $up = $conn->prepare("UPDATE admins SET reduce_motion=?,start_page=? WHERE id=?");
-  $up->bind_param('isi', $rm, $sp, $mid);
+  $up = $conn->prepare("UPDATE admins SET reduce_motion=?,start_page=?,chime=? WHERE id=?");
+  $up->bind_param('isii', $rm, $sp, $ch, $mid);
   $up->execute();
   flash('Preferences saved.');
   header('Location: settings.php?tab=preferences'); exit;
@@ -223,8 +228,13 @@ $aIdle = $isPost('alerts') ? (int)($_POST['session_idle_minutes'] ?? 0) : max(0,
 $nPay = $isPost('alerts') ? !empty($_POST['notif_payment']) : setting_bool('notif_payment', true);
 $nArr = $isPost('alerts') ? !empty($_POST['notif_arrivals']) : setting_bool('notif_arrivals', true);
 $nDep = $isPost('alerts') ? !empty($_POST['notif_departures']) : setting_bool('notif_departures', true);
+$aMail = $isPost('alerts') ? !empty($_POST['alert_email']) : setting_bool('alert_email', true);
+$aBook = $isPost('alerts') ? !empty($_POST['alert_booking']) : setting_bool('alert_booking', true);
+$aChk = $isPost('alerts') ? !empty($_POST['alert_checkin']) : setting_bool('alert_checkin', true);
+$aSgn = $isPost('alerts') ? !empty($_POST['alert_signin']) : setting_bool('alert_signin', true);
 
 $meRm = (int)($me['reduce_motion'] ?? 0) === 1;
+$meCh = (int)($me['chime'] ?? 1) === 1;
 $meSp = ($me['start_page'] ?? 'dashboard') === 'bookings' ? 'bookings' : 'dashboard';
 
 $recent = $conn->query("SELECT username,name,role,active,last_login_at FROM admins ORDER BY (last_login_at IS NULL), last_login_at DESC, username LIMIT 6")->fetch_all(MYSQLI_ASSOC);
@@ -367,6 +377,26 @@ admin_strip('Settings', 'Your account, the homestay and how bookings behave', ''
             <span class="form-check form-switch"><input class="form-check-input" type="checkbox" name="notif_departures" value="1" <?php echo $nDep ? 'checked' : ''; ?>></span>
           </label>
         </div>
+        <h4 class="set-sub serif">Email alerts</h4>
+        <p class="set-help mb-2">Plain-text emails go to every active account that has an email address. Your hosting must allow outgoing mail; on a local XAMPP install nothing is sent.</p>
+        <div class="set-switches">
+          <label class="set-switch-row">
+            <span><b>Send email alerts</b><small>Master switch for all alert emails below.</small></span>
+            <span class="form-check form-switch"><input class="form-check-input" type="checkbox" name="alert_email" value="1" <?php echo $aMail ? 'checked' : ''; ?>></span>
+          </label>
+          <label class="set-switch-row">
+            <span><b>New bookings</b><small>When a guest books online or staff create a walk-in booking.</small></span>
+            <span class="form-check form-switch"><input class="form-check-input" type="checkbox" name="alert_booking" value="1" <?php echo $aBook ? 'checked' : ''; ?>></span>
+          </label>
+          <label class="set-switch-row">
+            <span><b>Arrival-day reminders</b><small>One email on each day a guest is checking in.</small></span>
+            <span class="form-check form-switch"><input class="form-check-input" type="checkbox" name="alert_checkin" value="1" <?php echo $aChk ? 'checked' : ''; ?>></span>
+          </label>
+          <label class="set-switch-row">
+            <span><b>Admin sign-in alerts</b><small>When someone signs in to the admin.</small></span>
+            <span class="form-check form-switch"><input class="form-check-input" type="checkbox" name="alert_signin" value="1" <?php echo $aSgn ? 'checked' : ''; ?>></span>
+          </label>
+        </div>
         <h4 class="set-sub serif">Sign-in safety</h4>
         <div class="set-grid set-grid-3">
           <div><label class="form-label" for="aMax">Failed sign-ins allowed</label><input id="aMax" type="number" name="login_max_attempts" class="form-control" min="3" max="10" value="<?php echo (int)$aMax; ?>"><p class="set-help">Then the login waits.</p></div>
@@ -406,6 +436,10 @@ admin_strip('Settings', 'Your account, the homestay and how bookings behave', ''
         <label class="set-switch-row set-switch-solo">
           <span><b>Reduce motion</b><small>Turn off card entrances and counting numbers across the admin. Useful on slower laptops.</small></span>
           <span class="form-check form-switch"><input class="form-check-input" type="checkbox" name="reduce_motion" value="1" <?php echo $meRm ? 'checked' : ''; ?>></span>
+        </label>
+        <label class="set-switch-row set-switch-solo">
+          <span><b>Confirmation sound</b><small>Play a short chime after you sign in. Browsers that block sound offer a tap-to-play button instead.</small></span>
+          <span class="form-check form-switch"><input class="form-check-input" type="checkbox" name="chime" value="1" <?php echo $meCh ? 'checked' : ''; ?>></span>
         </label>
         <h4 class="set-sub serif">After signing in, open</h4>
         <div class="set-choice">

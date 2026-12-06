@@ -2,7 +2,7 @@
 
 One page, click-only. Build the upload package first: double-click **`build-deploy.bat`**
 in the project root (it runs `tools/build-deploy.ps1`). Upload the contents of
-**`deploy/eavs-homestay/`** — 63 runtime files, no development tools.
+**`deploy/eavs-homestay/`** — 64 runtime files, no development tools.
 
 ## What the host needs
 
@@ -82,3 +82,94 @@ The package already leaves them out; this list matters when copy-pasting by hand
 | Upload rejected | PHP upload limits from step 5 |
 | Photos save but do not show | `assets/images/rooms/` exists and is writable (755) |
 | Login says "waiting for owner approval" | The account is Pending — approve it in Admin → Users |
+
+---
+
+# Updating a live site (v0.22.0 → v0.23.0)
+
+Order matters: **database first, then files.** New code expects new columns; old code ignores them, so the site keeps working between the two steps.
+
+## 1. Back up the live site
+
+1. phpMyAdmin (`https://phpmyadmin.alwaysdata.com`) → select the database → **Export** → Go. Save the `.sql` file on your laptop.
+2. In the host's file manager / FileZilla, download the live `config/db.php` (it holds the host DB credentials — the local copy does not).
+
+## 2. Migrate the live database
+
+phpMyAdmin → **SQL** tab → paste and run:
+
+```sql
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS email VARCHAR(190) NULL DEFAULT NULL AFTER phone;
+ALTER TABLE room_images ADD COLUMN IF NOT EXISTS area VARCHAR(20) NOT NULL DEFAULT 'room';
+UPDATE rooms SET capacity=10 WHERE id IN (1,2) AND capacity<10;
+```
+
+Then check the gallery rows: `SELECT COUNT(*) FROM room_images;`
+
+- If it returns **0** (the v0.22.0 import created the table empty, which is why the hosted room page had no photos), seed the 12 rows:
+
+```sql
+INSERT INTO room_images (room_id,path,area,sort_order) VALUES
+(1,'assets/images/room1/Room 1 Front View.jpg','outside',0),
+(1,'assets/images/room1/Room 1 1st Room Master Bunk Bed angle 1.jpg','room',1),
+(1,'assets/images/room1/Room 1 Second Room Double Deck Bed Angle 2.jpg','room',2),
+(1,'assets/images/room1/Room 1 Second Room double Deck Bed.jpg','room',3),
+(1,'assets/images/room1/Room 1 Dining Area angle 1.jpg','dining',4),
+(1,'assets/images/room1/Room Dining Area angle 2.jpg','dining',5),
+(1,'assets/images/room1/Room 1 Dining Area Angle 3.jpg','dining',6),
+(1,'assets/images/room1/Room 1 Dining Area Angle 4.jpg','dining',7),
+(2,'assets/images/room2/Room 2 Front View .png','outside',0),
+(2,'assets/images/room2/Room 2 Master Bed angle 1.jpg','room',1),
+(2,'assets/images/room2/Room 2 Master Bed with Dining Area Angle 1.jpg','dining',2),
+(2,'assets/images/room2/Room 2 Master Bed with Dining Area Angle 2.jpg','dining',3);
+```
+
+- If it returns rows already, instead run the filename backfill:
+
+```sql
+UPDATE room_images SET area='outside'  WHERE area='room' AND path LIKE '%Front View%';
+UPDATE room_images SET area='dining'   WHERE area='room' AND path LIKE '%Dining%';
+UPDATE room_images SET area='bathroom' WHERE area='room' AND (path LIKE '%Bath%' OR path LIKE '%Comfort%');
+UPDATE room_images SET area='kitchen'  WHERE area='room' AND path LIKE '%Kitchen%';
+```
+
+## 3. Rebuild and upload
+
+1. Double-click **`build-deploy.bat`** — this regenerates `deploy/eavs-homestay/` from the current source.
+2. **Open `deploy/eavs-homestay/config/db.php` and put the live credentials back in** (host, DB name, user, password, Asia/Manila). The package ships the local XAMPP values — uploading it unedited points the live site at a database that does not exist there.
+3. Upload **everything inside** `deploy/eavs-homestay/` over the live web root (FileZilla → drag the folder contents → **Overwrite all**). Never delete `uploads/proofs/` — guest payment proofs live there, and overwriting a folder does not remove files inside it.
+
+## 4. Smoke test on the live site
+
+- Room details on a phone → the five tour sections appear with photos.
+- Booking → email is required, only GCash / Bank transfer, proof required, guests capped at 10.
+- Submit a real test booking to your own email → receipt page shows the email row; check the inbox **and spam** (`@mail()` may be flagged — if it never arrives, SMTP is the next step, not a code bug).
+- Admin → Booking / Rooms on a phone → no frozen columns; actions reachable by scrolling.
+- Hard-refresh the phone once (the `?v=` bumps handle CSS/JS cache).
+
+## 5. Rollback
+
+Keep the DB export and a copy of the previous web root before starting.
+
+- **Code only:** re-upload the old file backup. Safe — v0.22.0 ignores `bookings.email`, `room_images.area` and the capacity change.
+- **Database:** import the export from step 1. This drops bookings made after the export, so prefer the code-only rollback unless data is broken. The migration added no table and removed nothing.
+
+---
+
+# Updating a live site (v0.23.4 → v0.23.5)
+
+Same order — database first, then files. Both changes are additive and old code ignores them.
+
+```sql
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS chime TINYINT(1) NOT NULL DEFAULT 1;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checkin_reminded_on DATE NULL DEFAULT NULL;
+```
+
+Then rebuild the package, put the live credentials back into `deploy/eavs-homestay/config/db.php`, upload, and smoke test:
+
+- Admin sign-in → briefing popup appears once with a chime (Preferences → **Confirmation sound** turns it off).
+- Settings → Alerts → **Email alerts** four switches exist and save.
+- Alert mail needs a recipient: the signed-in account must have an email in Settings → **My profile** (or another Active, approved account must). Fresh installs seed `admin` without an email, so nothing is sent until one is saved.
+- Guest booking → receipt opens with the chime.
+
+**Rollback:** re-upload the previous files. The two new columns are unused by v0.23.4, so leaving them in place is safe.

@@ -29,8 +29,13 @@ $mysqli->query("ALTER TABLE admins ADD COLUMN IF NOT EXISTS active TINYINT(1) NO
 $mysqli->query("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS payment_verified_at DATETIME NULL DEFAULT NULL");
 $mysqli->query("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS hold_expires_at DATETIME NULL DEFAULT NULL");
 $mysqli->query("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS cancel_reason ENUM('guest','homestay','expired') NULL DEFAULT NULL");
+// v0.22.2 guest receipt email
+$mysqli->query("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS email VARCHAR(190) NULL DEFAULT NULL AFTER phone");
 $mysqli->query("ALTER TABLE bookings MODIFY COLUMN payment_method ENUM('Cash','GCash','Maya','Bank') NOT NULL DEFAULT 'Cash'");
 $mysqli->query("UPDATE bookings SET payment_verified_at=created_at WHERE payment_verified_at IS NULL AND amount_paid>0");
+// v0.23.5 notification columns (login chime preference + check-in reminder dedupe)
+$mysqli->query("ALTER TABLE admins ADD COLUMN IF NOT EXISTS chime TINYINT(1) NOT NULL DEFAULT 1");
+$mysqli->query("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checkin_reminded_on DATE NULL DEFAULT NULL");
 // Ensure admin admin/123 with a FRESH bcrypt hash (fixes placeholder hash in database.sql)
 $hash = password_hash('123', PASSWORD_DEFAULT);
 $st = $mysqli->prepare("INSERT INTO admins (username,password_hash,role,active) VALUES ('admin',?,'owner',1) ON DUPLICATE KEY UPDATE password_hash=VALUES(password_hash), role='owner', active=1");
@@ -62,8 +67,9 @@ $mysqli->query("INSERT IGNORE INTO settings (skey,svalue) VALUES
 ('login_max_attempts','5'),('login_lock_seconds','30'),('session_idle_minutes','0')");
 // Ensure rooms exist
 $mysqli->query("INSERT IGNORE INTO rooms (id,room_name,color,capacity,price_per_night,description,image_urls,profile_image,status) VALUES
-(1,'Room 1 - Brown Unit','Brown',6,3000.00,'Large-capacity brown unit with wooden bunk beds, air conditioning, flat-screen TV, hot/cold water dispenser, private dining setup. Base package includes FREE 1-day scooter rental.','assets/images/room1/Room 1 Front View.jpg','assets/images/room1/Room 1 Front View.jpg','active'),
-(2,'Room 2 - Blue Unit','Blue',6,3000.00,'Large-capacity blue unit with queen bed, air conditioning, flat-screen TV, mini-fridge, hot/cold water dispenser, private wooden dining setup. Package to be updated.','assets/images/room2/Room 2 Front View .png','assets/images/room2/Room 2 Front View .png','active')");
+(1,'Room 1 - Brown Unit','Brown',10,3000.00,'Large-capacity brown unit with wooden bunk beds, air conditioning, flat-screen TV, hot/cold water dispenser, private dining setup. Base package includes FREE 1-day scooter rental.','assets/images/room1/Room 1 Front View.jpg','assets/images/room1/Room 1 Front View.jpg','active'),
+(2,'Room 2 - Blue Unit','Blue',10,3000.00,'Large-capacity blue unit with queen bed, air conditioning, flat-screen TV, mini-fridge, hot/cold water dispenser, private wooden dining setup. Package to be updated.','assets/images/room2/Room 2 Front View .png','assets/images/room2/Room 2 Front View .png','active')");
+$mysqli->query("UPDATE rooms SET capacity=10 WHERE id IN (1,2) AND capacity<10");
 // v0.15 editable room content + gallery (idempotent; MariaDB only)
 $mysqli->query("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS bed_type VARCHAR(120) NULL DEFAULT NULL");
 $mysqli->query("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS amenities TEXT NULL DEFAULT NULL");
@@ -73,11 +79,13 @@ $mysqli->query("CREATE TABLE IF NOT EXISTS room_images (
   id INT AUTO_INCREMENT PRIMARY KEY,
   room_id INT NOT NULL,
   path VARCHAR(255) NOT NULL,
+  area VARCHAR(20) NOT NULL DEFAULT 'room',
   sort_order INT NOT NULL DEFAULT 0,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_ri_room (room_id, sort_order),
   FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+$mysqli->query("ALTER TABLE room_images ADD COLUMN IF NOT EXISTS area VARCHAR(20) NOT NULL DEFAULT 'room'");
 // Default copy for the two seeded units (only fills blanks, never overwrites staff edits)
 $mysqli->query("UPDATE rooms SET bed_type='Wooden bunk beds', amenities='Air conditioning\nFlat-screen TV\nHot/cold water dispenser\nPrivate dining setup\nElectric fan backup', perk_note='Base package includes a FREE 1-day scooter rental.' WHERE id=1 AND (bed_type IS NULL OR bed_type='')");
 $mysqli->query("UPDATE rooms SET bed_type='Queen bed + bunks', amenities='Air conditioning\nFlat-screen TV\nHot/cold water dispenser\nMini-fridge\nPrivate dining setup', perk_note=NULL WHERE id=2 AND (bed_type IS NULL OR bed_type='')");
@@ -95,7 +103,12 @@ foreach ([1=>'room1', 2=>'room2'] as $rid=>$dir) {
     if (!in_array($rel, $list, true)) $list[] = $rel;
   }
   $list = array_slice($list, 0, 8);
-  $ins = $mysqli->prepare("INSERT INTO room_images (room_id,path,sort_order) VALUES (?,?,?)");
+  $ins = $mysqli->prepare("INSERT INTO room_images (room_id,path,area,sort_order) VALUES (?,?,'room',?)");
   foreach ($list as $i => $rel) { $ins->bind_param('isi', $rid, $rel, $i); $ins->execute(); }
 }
+// v0.22.2 room-tour areas from the illustrative filenames
+$mysqli->query("UPDATE room_images SET area='outside' WHERE area='room' AND path LIKE '%Front View%'");
+$mysqli->query("UPDATE room_images SET area='dining' WHERE area='room' AND path LIKE '%Dining%'");
+$mysqli->query("UPDATE room_images SET area='bathroom' WHERE area='room' AND (path LIKE '%Bath%' OR path LIKE '%Comfort%')");
+$mysqli->query("UPDATE room_images SET area='kitchen' WHERE area='room' AND path LIKE '%Kitchen%'");
 echo "<h2>EAV's Homestay installed OK</h2><p>Admin login: <b>admin</b> / <b>123</b></p><p><a href='index.php'>Go to site</a> | <a href='admin/login.php'>Admin login</a></p>";

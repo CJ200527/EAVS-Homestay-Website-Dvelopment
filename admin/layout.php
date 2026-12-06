@@ -11,7 +11,7 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
   if ($db instanceof mysqli && !$db->connect_error) {
     $mid = (int)($_SESSION['admin_id'] ?? 0);
     if ($mid > 0) {
-      $meSt = $db->prepare("SELECT name,photo,reduce_motion FROM admins WHERE id=?");
+      $meSt = $db->prepare("SELECT name,photo,reduce_motion,chime FROM admins WHERE id=?");
       $meSt->bind_param('i', $mid); $meSt->execute();
       $me = $meSt->get_result()->fetch_assoc(); $meSt->close();
     }
@@ -39,12 +39,42 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
     }
     $notif_n = count($notif_items);
   }
+  // Login briefing (v0.23.5): what changed since the previous sign-in, once per login.
+  $GLOBALS['eavChimeOn'] = $me ? ((int)($me['chime'] ?? 1) !== 0) : true;
+  $GLOBALS['eavBrief'] = null; $GLOBALS['eavBriefChime'] = false;
+  if ($db instanceof mysqli && !$db->connect_error && !empty($_SESSION['just_logged_in'])) {
+    unset($_SESSION['just_logged_in']);
+    $GLOBALS['eavBriefChime'] = true;
+    $prevRaw = trim((string)($_SESSION['prev_login'] ?? ''));
+    $prevTs = $prevRaw !== '' ? strtotime($prevRaw) : false;
+    $sinceSql = $prevTs ? date('Y-m-d H:i:s', $prevTs) : date('Y-m-d H:i:s', strtotime('-1 day'));
+    $sinceEsc = $db->real_escape_string($sinceSql);
+    $cnt = function ($sql) use ($db) { $r = $db->query($sql); $row = $r ? $r->fetch_row() : [0]; return (int)($row[0] ?? 0); };
+    $rows = [];
+    $nNew = $cnt("SELECT COUNT(*) FROM bookings WHERE created_at > '$sinceEsc'");
+    if ($nNew > 0) $rows[] = ['n' => $nNew, 'l' => 'New bookings', 's' => 'Created since your last visit', 'h' => 'bookings.php'];
+    $nPay = $cnt("SELECT COUNT(*) FROM bookings WHERE booking_status='Confirmed' AND payment_verified_at IS NULL");
+    if ($nPay > 0) $rows[] = ['n' => $nPay, 'l' => 'Payments to verify', 's' => 'Money waiting for your check', 'h' => 'bookings.php?filter=verify'];
+    $nArr = $cnt("SELECT COUNT(*) FROM bookings WHERE booking_status IN ('Confirmed','CheckedIn') AND check_in=CURDATE()");
+    if ($nArr > 0) $rows[] = ['n' => $nArr, 'l' => 'Arrivals today', 's' => 'Guests checking in today', 'h' => 'bookings.php?filter=Confirmed'];
+    if ($owner) {
+      $nUsr = $cnt("SELECT COUNT(*) FROM admins WHERE active=0 AND pending=1");
+      if ($nUsr > 0) $rows[] = ['n' => $nUsr, 'l' => 'Accounts to approve', 's' => 'Waiting for owner approval', 'h' => 'users.php?factive=pending'];
+    }
+    $nRoom = $cnt("SELECT COUNT(*) FROM rooms WHERE status='pending'");
+    if ($nRoom > 0) $rows[] = ['n' => $nRoom, 'l' => 'Rooms to activate', 's' => 'New units not yet live', 'h' => 'rooms.php?fstatus=pending'];
+    $GLOBALS['eavBrief'] = [
+      'name' => $display,
+      'since' => $prevTs ? fmt_dt($sinceSql) : '',
+      'rows' => $rows,
+    ];
+  }
 ?>
 <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?php echo htmlspecialchars($title); ?> - EAV's Admin</title>
 <link rel="icon" href="../assets/images/logo.jpg">
 <link href="../assets/vendor/bootstrap.min.css?v=20251017" rel="stylesheet">
-<link href="../assets/css/admin.css?v=20261206b" rel="stylesheet">
+<link href="../assets/css/admin.css?v=20261206j" rel="stylesheet">
 <link href="../assets/css/reports.css?v=20261121" rel="stylesheet">
 </head><body<?php $bc=trim(($navi?'navi':($glass?'glass-dash':'')).($theme?' theme-'.$theme:'').($reduce_motion?' reduce-motion':'')); echo $bc?' class="'.$bc.'"':''; ?>>
 <?php if($glass && !$navi): ?><div class="glass-bg"></div><?php endif; ?>
@@ -91,8 +121,9 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
 <symbol id="a-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1 14h6M9 8h6M17 16h6"/></symbol>
 <symbol id="a-server" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.01M6 17.5h.01"/></symbol>
 <symbol id="a-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path fill="currentColor" d="M3 6h18v2H3zM3 11h18v2H3zM3 16h18v2H3z"/></symbol>
 </svg>
-<aside class="ad-side">
+<aside class="ad-side" id="adSide">
   <a class="ad-brand serif" href="dashboard.php"><img src="../assets/images/logo.jpg" alt="EAV's logo" class="brand-logo"> EAV's</a>
   <nav class="ad-nav">
     <span class="ad-sec">Main</span>
@@ -109,6 +140,7 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
     <a href="logout.php" class="side-link out"><svg class="nav-ic"><use href="#i-out"/></svg> Logout</a>
   </nav>
 </aside>
+<div class="ad-nav-backdrop" id="adNavBackdrop"></div>
 <div class="ad-main">
 <?php
 // Single unified header: glass strip with title + actions + bell + user (replaces old ad-head bar).
@@ -116,7 +148,8 @@ function admin_strip($title, $subtitle, $actions='') {
   global $strip_u, $strip_role, $strip_initial, $strip_notif_n, $strip_notif_items, $strip_display, $strip_photo;
 ?>
 <div class="head-strip glass">
-  <div><span class="strip-eyebrow">EAV's Homestay</span><h2 class="serif mb-0"><?php echo htmlspecialchars($title); ?></h2><small class="text-muted"><?php echo htmlspecialchars($subtitle); ?></small></div>
+  <button type="button" class="ad-burger" id="adBurger" aria-label="Open menu" aria-controls="adSide" aria-expanded="false"><svg class="nav-ic"><use href="#i-menu"/></svg></button>
+  <div class="strip-title"><span class="strip-eyebrow">EAV's Homestay</span><h2 class="serif mb-0"><?php echo htmlspecialchars($title); ?></h2><small class="text-muted"><?php echo htmlspecialchars($subtitle); ?></small></div>
   <div class="ad-tools">
     <?php echo $actions; ?>
     <div class="notif-wrap">
@@ -149,7 +182,8 @@ $GLOBALS['strip_notif_n']=$notif_n; $GLOBALS['strip_notif_items']=$notif_items;
 function admin_shell_close() { ?>
 </div></div>
 <script src="../assets/vendor/bootstrap.bundle.min.js?v=20251017"></script>
-<script src="../assets/js/admin.js?v=20261206b"></script>
+<script src="../assets/js/admin.js?v=20261206j"></script>
+<script src="../assets/js/chime.js?v=20261206j"></script>
 <!-- Two-step guard: form[data-guard="1|2"] -> confirm -> (own password) -> submit. JS in admin.js. -->
 <div class="modal fade" id="guard1" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
 <div class="modal-header"><h5 class="modal-title serif" id="guard1Title">Please confirm</h5><button class="btn-close" data-bs-dismiss="modal" type="button"></button></div>
@@ -167,6 +201,61 @@ function admin_shell_close() { ?>
 <div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button class="btn btn-danger" type="submit">Confirm</button></div>
 </form>
 </div></div></div>
+<?php $brief = $GLOBALS['eavBrief'] ?? null; if ($brief): ?>
+<!-- Login briefing (v0.23.5): what changed since the previous sign-in, shown once per login. -->
+<div class="modal fade" id="loginBrief" tabindex="-1" aria-labelledby="loginBriefTitle" aria-hidden="true">
+<div class="modal-dialog modal-dialog-centered"><div class="modal-content brief-card">
+<div class="modal-header brief-head">
+  <div class="brief-crest"><svg class="nav-ic"><use href="#i-bell"/></svg></div>
+  <div class="brief-titles">
+    <span class="brief-eyebrow">Welcome back</span>
+    <h5 class="modal-title serif" id="loginBriefTitle"><?php echo htmlspecialchars($brief['name']); ?></h5>
+    <?php if($brief['since']!==''): ?><small class="text-muted">Since your last visit <?php echo htmlspecialchars($brief['since']); ?></small>
+    <?php else: ?><small class="text-muted">Here is what is waiting for you today</small><?php endif; ?>
+  </div>
+  <button class="btn-close" data-bs-dismiss="modal" type="button" aria-label="Close"></button>
+</div>
+<div class="modal-body brief-body">
+<?php if(!$brief['rows']): ?>
+  <p class="brief-clear">All clear &mdash; nothing new needs your attention right now.</p>
+<?php else: ?>
+  <div class="brief-list">
+  <?php foreach($brief['rows'] as $b): ?>
+    <a class="brief-row" href="<?php echo esc($b['h']); ?>"><span class="brief-n"><?php echo (int)$b['n']; ?></span><span class="brief-l"><?php echo htmlspecialchars($b['l']); ?><small><?php echo htmlspecialchars($b['s']); ?></small></span><span class="brief-go" aria-hidden="true">&rsaquo;</span></a>
+  <?php endforeach; ?>
+  </div>
+<?php endif; ?>
+</div>
+<div class="modal-footer brief-foot">
+  <button class="btn btn-sm brief-sound" id="briefSound" type="button" hidden>Tap to play the welcome sound</button>
+  <button class="btn btn-ocean" data-bs-dismiss="modal" type="button" style="background:#0A4A7A;color:#fff">Let's go</button>
+</div>
+</div></div></div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var el = document.getElementById('loginBrief');
+  if (!el || !window.bootstrap) return;
+  new bootstrap.Modal(el).show();
+  var retry = document.getElementById('briefSound');
+  var played = false;
+  function play() {
+    if (played) return;
+    played = true;
+    if (window.EAVChime) window.EAVChime();
+    if (retry) retry.hidden = true;
+  }
+  // Phones block autoplay until the screen is touched: the first tap anywhere plays it.
+  <?php if(!empty($GLOBALS['eavBriefChime']) && !empty($GLOBALS['eavChimeOn'])): ?>
+  document.addEventListener('pointerdown', play);
+  if (retry) retry.addEventListener('click', play);
+  if (window.EAVChime) {
+    played = true;
+    window.EAVChime(function () { played = false; if (retry) retry.hidden = false; });
+  } else if (retry) retry.hidden = false;
+  <?php endif; ?>
+});
+</script>
+<?php endif; ?>
 <!-- In-page photo viewer: links with data-img-pop open here instead of a new tab. Mobile/tablet friendly. -->
 <div class="imgpop" id="eavImgPop" role="dialog" aria-modal="true" aria-label="Photo viewer" aria-hidden="true">
   <button type="button" class="imgpop-x" data-imgpop-close aria-label="Close photo viewer">&times;</button>

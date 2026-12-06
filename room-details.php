@@ -5,7 +5,19 @@ $room = $st->get_result()->fetch_assoc(); if(!$room||($room['status']??'active')
 $preloadImage = 'assets/images/outside/Eavs Homestay Outside View angle 2.jpg';
 require 'includes/header.php';
 $coverRaw = room_cover($room);
-$gal = array_values(array_filter(room_photos($conn, $room), function ($g) use ($coverRaw) { return trim($g) !== trim($coverRaw); }));
+$coverKey = trim($coverRaw);
+// Photos grouped by room area for the Room tour. The cover is shown above.
+$tour = [];
+foreach (room_gallery_rows($conn, (int)$room['id']) as $grow) {
+    $gp = trim((string)$grow['path']);
+    if ($gp === '') continue;
+    $garea = room_photo_area($grow);
+    // The big cover above doubles as the first outside-view photo.
+    if ($gp === $coverKey && $garea !== 'outside') continue;
+    $tour[$garea][] = $gp;
+}
+$tourOrder = ['outside', 'room', 'dining', 'bathroom', 'kitchen'];
+$tourIcons = ['outside' => '🌴', 'room' => '🛏️', 'dining' => '🍽️', 'bathroom' => '🚿', 'kitchen' => '🍳'];
 $amen = room_amenities($room);
 $cover = esc($coverRaw);
 $covDim = @getimagesize($coverRaw);
@@ -37,8 +49,26 @@ $perk = trim((string)($room['perk_note'] ?? ''));
     </table>
     <p><?php echo esc($room['description']); ?></p>
     <?php if($perk!==''): ?><div class="alert alert-warning"><?php echo stripos($perk,'scooter')!==false?'🛵':'🎁'; ?> <b><?php echo esc($perk); ?></b></div><?php endif; ?>
-    <div class="row g-2 gallery mb-3">
-      <?php foreach(array_slice($gal,0,6) as $gi => $img): ?><div class="col-6 col-md-4"><a href="<?php echo esc($img); ?>" data-photo data-caption="<?php echo esc($room['room_name']); ?>" data-sub="Photo <?php echo $gi + 1; ?>" data-alt="<?php echo esc($room['room_name']); ?> photo"><img src="<?php echo esc($img); ?>" alt="room photo" loading="lazy" decoding="async"></a></div><?php endforeach; ?>
+    <h4 class="serif mt-4">Room tour</h4>
+    <div class="room-tour">
+      <?php foreach($tourOrder as $ta): $tlabel=room_area_label($ta); $tphotos=$tour[$ta]??[]; ?>
+      <section class="tour-block">
+        <div class="tour-head">
+          <h5 class="serif"><?php echo $tourIcons[$ta] ?? '📷'; ?> <?php echo esc($tlabel); ?></h5>
+          <?php if($tphotos): ?><span class="tour-count"><?php echo count($tphotos); ?> photo<?php echo count($tphotos)===1?'':'s'; ?></span><?php endif; ?>
+        </div>
+        <?php if($tphotos): ?>
+        <div class="row g-2 gallery">
+          <?php foreach($tphotos as $ti => $img): ?><div class="col-6 col-md-4"><a href="<?php echo esc($img); ?>" data-photo data-caption="<?php echo esc($room['room_name']); ?>" data-sub="<?php echo esc($tlabel); ?>" data-alt="<?php echo esc($room['room_name'].' — '.$tlabel); ?>"><img src="<?php echo esc($img); ?>" alt="<?php echo esc($room['room_name'].' — '.$tlabel); ?>" loading="lazy" decoding="async"></a></div><?php endforeach; ?>
+        </div>
+        <?php else: ?>
+        <div class="tour-empty">
+          <span class="tour-empty__icon" aria-hidden="true"><?php echo $tourIcons[$ta] ?? '📷'; ?></span>
+          <p><b>Photos of the <?php echo esc(strtolower($tlabel)); ?> are coming soon.</b> Message us and we'll send current shots before you book.</p>
+        </div>
+        <?php endif; ?>
+      </section>
+      <?php endforeach; ?>
     </div>
     <h4 class="serif">Features & Amenities</h4>
     <?php if($amen): ?><ul><?php foreach($amen as $a): ?><li><?php echo room_amenity_icon($a); ?> <?php echo esc($a); ?></li><?php endforeach; ?></ul>

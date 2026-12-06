@@ -32,6 +32,11 @@ if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['new_user'])){
     $msg='Could not create the account. Please try again.';
   }
 }
+// Keep the create form open with the typed values after a failed submit;
+// the password and photo cannot be echoed back, so the guest re-enters those.
+$nuOpen = ($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['new_user']) && $msg!=='');
+$nuVal = fn(string $k): string => $nuOpen ? esc((string)($_POST[$k] ?? '')) : '';
+$nuRole = $nuOpen ? (($_POST['role'] ?? '') === 'admin' ? 'admin' : 'staff') : 'staff';
 if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['action'])){
   $aid=(int)($_POST['id']??0); $action=$_POST['action'];
   if($aid===(int)($_SESSION['admin_id']??-1)){ flash('You cannot change your own account here.','error'); header('Location: users.php'); exit; }
@@ -139,6 +144,7 @@ admin_strip('Users','Owner, admin and staff accounts', '');
   </div></div>
 </div>
 <?php echo toast_script($msg); ?>
+<?php if($nuOpen): ?><script>document.addEventListener('DOMContentLoaded',function(){var m=document.getElementById('newUser');if(m&&window.bootstrap)bootstrap.Modal.getOrCreateInstance(m).show();});</script><?php endif; ?>
 <div class="ad-card glass tool-card"><div class="toolbelt">
 <form method="get" data-toast-form class="tool-left">
 <input name="q" class="form-control" placeholder="Search name, username or email" value="<?php echo esc($q); ?>">
@@ -177,28 +183,29 @@ admin_strip('Users','Owner, admin and staff accounts', '');
 </div>
 <form method="post" enctype="multipart/form-data"><div class="modal-body eavm-body">
 <input type="hidden" name="new_user" value="1">
+<?php if($nuOpen): ?><div class="nu-err" role="alert"><?php echo esc($msg); ?><span class="nu-err__sub">Your password and photo are not kept — please enter them again.</span></div><?php endif; ?>
 <section class="eavm-sec">
   <div class="eavm-sec__head"><h6 class="eavm-sec__title">Person</h6><p class="eavm-sec__hint">How this person appears across the admin.</p></div>
   <div class="eavm-grid">
-    <div class="eavm-field span-4"><label class="form-label" for="nu_first">First name</label><input id="nu_first" name="first_name" class="form-control" maxlength="80" required></div>
-    <div class="eavm-field span-2"><label class="form-label" for="nu_mi">M.I.</label><input id="nu_mi" name="mi" class="form-control" maxlength="10" placeholder="A."></div>
-    <div class="eavm-field span-6"><label class="form-label" for="nu_last">Last name</label><input id="nu_last" name="last_name" class="form-control" maxlength="80" required></div>
-    <div class="eavm-field span-6"><label class="form-label" for="nu_email">Email</label><input id="nu_email" type="email" name="email" class="form-control" maxlength="120" required autocomplete="off"></div>
-    <div class="eavm-field span-6"><label class="form-label" for="nu_phone">Phone</label><input id="nu_phone" name="phone" class="form-control" maxlength="30" required inputmode="tel" placeholder="0917 123 4567"><small class="eavm-hint">Philippine mobile number.</small></div>
+    <div class="eavm-field span-4"><label class="form-label" for="nu_first">First name</label><input id="nu_first" name="first_name" class="form-control" maxlength="80" required value="<?php echo $nuVal('first_name'); ?>"></div>
+    <div class="eavm-field span-2"><label class="form-label" for="nu_mi">M.I.</label><input id="nu_mi" name="mi" class="form-control" maxlength="10" placeholder="A." value="<?php echo $nuVal('mi'); ?>"></div>
+    <div class="eavm-field span-6"><label class="form-label" for="nu_last">Last name</label><input id="nu_last" name="last_name" class="form-control" maxlength="80" required value="<?php echo $nuVal('last_name'); ?>"></div>
+    <div class="eavm-field span-6"><label class="form-label" for="nu_email">Email</label><input id="nu_email" type="email" name="email" class="form-control" maxlength="120" required autocomplete="off" value="<?php echo $nuVal('email'); ?>"></div>
+    <div class="eavm-field span-6"><label class="form-label" for="nu_phone">Phone</label><input id="nu_phone" name="phone" class="form-control" maxlength="30" required inputmode="tel" placeholder="0917 123 4567" value="<?php echo $nuVal('phone'); ?>"><small class="eavm-hint">Philippine mobile number.</small></div>
   </div>
 </section>
 <section class="eavm-sec">
   <div class="eavm-sec__head"><h6 class="eavm-sec__title">Photo</h6><p class="eavm-sec__hint">Used in the sidebar, Users list and sign-in greeting.</p></div>
   <div class="eavm-grid">
-    <div class="eavm-field eavm-field--file span-12"><label class="form-label" for="nu_photo">Profile photo</label><input id="nu_photo" type="file" name="photo" class="form-control" accept="image/jpeg,image/png,image/webp" required><small class="eavm-hint">JPG, PNG or WebP up to 50 MB. It is shrunk automatically.</small></div>
+    <div class="eavm-field eavm-field--file span-12"><label class="form-label" for="nu_photo">Profile photo</label><input id="nu_photo" type="file" name="photo" class="form-control" accept="image/jpeg,image/png,image/webp" required><small class="eavm-hint" id="nu_photo_hint">JPG, PNG or WebP up to 50 MB. It is shrunk automatically.</small></div>
   </div>
 </section>
 <section class="eavm-sec">
   <div class="eavm-sec__head"><h6 class="eavm-sec__title">Sign-in details</h6><p class="eavm-sec__hint">Share these with the person once — there is no signup page.</p></div>
   <div class="eavm-grid">
-    <div class="eavm-field span-6"><label class="form-label" for="nu_user">Username</label><input id="nu_user" name="username" class="form-control" required autocomplete="off"></div>
+    <div class="eavm-field span-6"><label class="form-label" for="nu_user">Username</label><input id="nu_user" name="username" class="form-control" required autocomplete="off" value="<?php echo $nuVal('username'); ?>"></div>
     <div class="eavm-field span-6"><label class="form-label" for="nu_pass">Password</label><input id="nu_pass" type="password" name="password" class="form-control" required autocomplete="new-password" data-pw-meter="nuPwMeter"><div class="pw-meter" id="nuPwMeter" hidden><span class="pw-bar"><i></i></span><span class="pw-txt"></span></div><small class="eavm-hint">Min 8 characters with uppercase, lowercase, a number and a special character. Numbers-only or letters-only passwords are rejected.</small></div>
-    <div class="eavm-field span-6"><label class="form-label" for="nu_role">Role</label><select id="nu_role" name="role" class="form-select"><option value="staff">Staff</option><option value="admin">Admin</option></select><small class="eavm-hint">Admin can also manage users and rooms; staff run day-to-day bookings. The owner's own account is not created here.</small></div>
+    <div class="eavm-field span-6"><label class="form-label" for="nu_role">Role</label><select id="nu_role" name="role" class="form-select"><option value="staff" <?php echo $nuRole==='staff'?'selected':''; ?>>Staff</option><option value="admin" <?php echo $nuRole==='admin'?'selected':''; ?>>Admin</option></select><small class="eavm-hint">Admin can also manage users and rooms; staff run day-to-day bookings. The owner's own account is not created here.</small></div>
   </div>
 </section>
 </div><div class="modal-footer eavm-foot">

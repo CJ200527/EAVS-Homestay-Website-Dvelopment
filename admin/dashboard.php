@@ -1,5 +1,6 @@
 <?php require_once 'auth.php'; require_once '../config/db.php'; require_once '../config/helpers.php'; require_once '../config/money.php'; require_once 'layout.php';
 money_expire_stale_holds($conn);
+alert_checkin_reminders($conn);
 // KPIs
 $pending=(int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE booking_status='Confirmed'")->fetch_assoc()['c'];
 $checkedIn=(int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE booking_status='CheckedIn'")->fetch_assoc()['c'];

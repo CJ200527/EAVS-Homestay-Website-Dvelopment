@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS room_images (
   id INT AUTO_INCREMENT PRIMARY KEY,
   room_id INT NOT NULL,
   path VARCHAR(255) NOT NULL,
+  area VARCHAR(20) NOT NULL DEFAULT 'room',
   sort_order INT NOT NULL DEFAULT 0,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_ri_room (room_id, sort_order),
@@ -36,7 +37,7 @@ CREATE TABLE IF NOT EXISTS room_images (
 -- v0.12 "Instant Reservation": booking_status 'Confirmed' replaces the old
 -- Pending/Approved pair. A booking reserves its dates immediately (no admin
 -- approval), which is what stops two guests paying for the same night.
--- email column removed: we no longer collect guest email addresses.
+-- email is used only to send the guest their booking receipt (v0.23.0).
 -- reservation_fee (non-refundable) + amount_paid make the cancellation refund
 -- rule computable instead of a guess.
 CREATE TABLE IF NOT EXISTS bookings (
@@ -44,6 +45,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   room_id INT NOT NULL,
   guest_name VARCHAR(150) NOT NULL,
   phone VARCHAR(50) NOT NULL,
+  email VARCHAR(190) DEFAULT NULL,
   num_guests INT NOT NULL DEFAULT 1,
   check_in DATE NOT NULL,
   check_out DATE NOT NULL,
@@ -56,6 +58,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   proof_image VARCHAR(255) DEFAULT NULL,
   payment_verified_at DATETIME DEFAULT NULL,
   hold_expires_at DATETIME DEFAULT NULL,
+  checkin_reminded_on DATE DEFAULT NULL,
   booking_status ENUM('Confirmed','Declined','Completed','CheckedIn','CheckedOut') NOT NULL DEFAULT 'Confirmed',
   cancel_reason ENUM('guest','homestay','expired') DEFAULT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -99,6 +102,7 @@ CREATE TABLE IF NOT EXISTS admins (
   email VARCHAR(120) NULL DEFAULT NULL,
   reduce_motion TINYINT(1) NOT NULL DEFAULT 0,
   start_page VARCHAR(20) NOT NULL DEFAULT 'dashboard',
+  chime TINYINT(1) NOT NULL DEFAULT 1,
   last_login_at DATETIME NULL DEFAULT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY admins_email_uq (email)
@@ -143,8 +147,8 @@ ON DUPLICATE KEY UPDATE skey=skey;
 -- Seed Rooms (both P3000 for now, Room 2 package TBD)
 -- Fixed IDs so re-import does not create duplicates
 INSERT INTO rooms (id, room_name, color, capacity, price_per_night, description, image_urls, profile_image, status) VALUES
-(1, 'Room 1 - Brown Unit', 'Brown', 6, 3000.00, 'Large-capacity brown unit with wooden bunk beds, air conditioning, flat-screen TV, hot/cold water dispenser, private dining setup. Base package includes FREE 1-day scooter rental.', 'assets/images/room1/Room 1 Front View.jpg', 'assets/images/room1/Room 1 Front View.jpg', 'active'),
-(2, 'Room 2 - Blue Unit', 'Blue', 6, 3000.00, 'Large-capacity blue unit with queen bed, air conditioning, flat-screen TV, mini-fridge, hot/cold water dispenser, private wooden dining setup. Package to be updated.', 'assets/images/room2/Room 2 Front View .png', 'assets/images/room2/Room 2 Front View .png', 'active')
+(1, 'Room 1 - Brown Unit', 'Brown', 10, 3000.00, 'Large-capacity brown unit with wooden bunk beds, air conditioning, flat-screen TV, hot/cold water dispenser, private dining setup. Base package includes FREE 1-day scooter rental.', 'assets/images/room1/Room 1 Front View.jpg', 'assets/images/room1/Room 1 Front View.jpg', 'active'),
+(2, 'Room 2 - Blue Unit', 'Blue', 10, 3000.00, 'Large-capacity blue unit with queen bed, air conditioning, flat-screen TV, mini-fridge, hot/cold water dispenser, private wooden dining setup. Package to be updated.', 'assets/images/room2/Room 2 Front View .png', 'assets/images/room2/Room 2 Front View .png', 'active')
 ON DUPLICATE KEY UPDATE room_name=VALUES(room_name), price_per_night=VALUES(price_per_night), description=VALUES(description);
 
 -- Seed Admin: username=admin password=123 (real bcrypt hash for '123', owner role)

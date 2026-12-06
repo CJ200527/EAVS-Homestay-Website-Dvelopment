@@ -31,7 +31,10 @@ if($lockRemaining>0){
     $clear->bind_param('ss',$u,$ip);$clear->execute();$clear->close();
     $_SESSION['admin']=$a['username'];$_SESSION['admin_role']=$a['role']??'staff';$_SESSION['admin_id']=$a['id'];
     $_SESSION['last_activity']=time();
+    $_SESSION['prev_login']=($a['last_login_at']??'') ?: '';
+    $_SESSION['just_logged_in']=1;
     $stamp=$conn->prepare("UPDATE admins SET last_login_at=NOW() WHERE id=?");$stamp->bind_param('i',$a['id']);$stamp->execute();
+    alert_signin($conn,$a);
     flash('Welcome back, '.($a['name'] ?: $a['username']).'.');
     $dest=(($a['start_page'] ?? 'dashboard')==='bookings')?'bookings.php':'dashboard.php?welcome=1';
     header('Location: '.$dest);exit;
@@ -64,7 +67,7 @@ if($lockRemaining>0){
 <title>Admin Login - EAV's Homestay</title>
 <link rel="icon" href="../assets/images/logo.jpg">
 <link href="../assets/vendor/bootstrap.min.css?v=20251008" rel="stylesheet">
-<link href="../assets/css/style.css?v=20261203d" rel="stylesheet">
+<link href="../assets/css/style.css?v=20261206k" rel="stylesheet">
 <style>
 .login-bg{position:fixed;inset:0;background:url('../assets/images/outside/Eavs Homestay Outside View angle 1.jpg') center/cover;filter:blur(6px) brightness(.75);transform:scale(1.05);}
 .login-overlay{position:fixed;inset:0;background:linear-gradient(120deg,rgba(6,38,62,.75),rgba(10,74,122,.45));}

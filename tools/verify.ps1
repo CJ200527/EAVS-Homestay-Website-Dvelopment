@@ -24,7 +24,7 @@ foreach ($f in @('admin\dashboard.php','admin\bookings.php','admin\rooms.php','a
                  'booking.php','booking-success.php','check-availability.php','terms.php',
                  'includes\header.php','includes\footer.php','includes\terms-content.php',
                  'assets\css\style.css','assets\css\admin.css','assets\css\reports.css',
-                 'assets\js\main.js','assets\js\motion.js','assets\js\gallery.js','assets\js\admin.js',
+                 'assets\js\main.js','assets\js\motion.js','assets\js\gallery.js','assets\js\admin.js','assets\js\chime.js',
                  'database.sql','install.php')) {
     $a = (Get-FileHash "$src\$f" -Algorithm MD5).Hash
     $b = (Get-FileHash "$mirror\$f" -Algorithm MD5).Hash
@@ -77,12 +77,16 @@ Write-Host "`n[5] Booking POST smoke test" -ForegroundColor Cyan
 # invisible until the form is actually submitted). These assert the guard rules and
 # then remove the rows they create.
 $proofFile = Join-Path $mirror 'assets\images\logo.jpg'   # any small jpg stands in for a payment shot
+$proofDir = Join-Path $mirror 'uploads\proofs'
+$proofsBefore = @{}
+Get-ChildItem $proofDir -File -ErrorAction SilentlyContinue | ForEach-Object { $proofsBefore[$_.Name] = $true }
 $ci = (Get-Date).AddDays(40).ToString('yyyy-MM-dd')
 $co = (Get-Date).AddDays(42).ToString('yyyy-MM-dd')
 $mp = New-Object System.Net.Http.MultipartFormDataContent
 foreach ($kv in @(@('room_id','1'),@('guest_name','verify-bot'),@('phone','09000000001'),
+                  @('email','verify@example.com'),
                   @('num_guests','2'),@('check_in',$ci),@('check_out',$co),
-                  @('payment_type','Advance'),@('payment_method','Cash'),@('agree_terms','1'))) {
+                  @('payment_type','Advance'),@('payment_method','GCash'),@('agree_terms','1'))) {
     $mp.Add((New-Object System.Net.Http.StringContent([string]$kv[1])), $kv[0])
 }
 # Proof is now required for EVERY method, cash included.
@@ -97,8 +101,9 @@ else { Ok "booking POST confirms instantly" }
 
 $mp2 = New-Object System.Net.Http.MultipartFormDataContent
 foreach ($kv in @(@('room_id','1'),@('guest_name','verify-bot'),@('phone','09000000002'),
+                  @('email','verify@example.com'),
                   @('num_guests','2'),@('check_in',$ci),@('check_out',$co),
-                  @('payment_type','Advance'),@('payment_method','Cash'),@('agree_terms','1'))) {
+                  @('payment_type','Advance'),@('payment_method','GCash'),@('agree_terms','1'))) {
     $mp2.Add((New-Object System.Net.Http.StringContent([string]$kv[1])), $kv[0])
 }
 $pc2 = New-Object System.Net.Http.ByteArrayContent(,[System.IO.File]::ReadAllBytes($proofFile))
@@ -111,8 +116,9 @@ else { Ok "overlap guard rejects the same room+dates" }
 
 $mp3 = New-Object System.Net.Http.MultipartFormDataContent
 foreach ($kv in @(@('room_id','1'),@('guest_name','verify-bot'),@('phone','09000000003'),
+                  @('email','verify@example.com'),
                   @('num_guests','2'),@('check_in',$ci),@('check_out',$co),
-                  @('payment_type','Advance'),@('payment_method','Cash'))) {
+                  @('payment_type','Advance'),@('payment_method','GCash'))) {
     $mp3.Add((New-Object System.Net.Http.StringContent([string]$kv[1])), $kv[0])
 }
 $pc3 = New-Object System.Net.Http.ByteArrayContent(,[System.IO.File]::ReadAllBytes($proofFile))
@@ -122,7 +128,8 @@ $b3 = $c.PostAsync("$base/booking.php", $mp3).Result.Content.ReadAsStringAsync()
 if ($b3 -match 'Terms') { Ok "terms gate blocks submit without agreement" }
 else { Bad "booking accepted without agreeing to the Terms" }
 
-# clean up the rows this test created
+# clean up the rows this test created (proof files are swept at the end, because a
+# rejected overlap POST stores its proof before the availability check)
 & 'C:\xampp\mysql\bin\mysql.exe' -u root -e "USE eavs_homestay; DELETE FROM bookings WHERE guest_name='verify-bot';" 2>$null
 
 # Admin walk-in POST. This path had its own bind_param defect that only a real
@@ -135,6 +142,7 @@ $wiDates = @{
     'room_id'    = '1'
     'guest_name' = 'verify-walkin'
     'phone'      = '09000000009'
+    'email'      = 'verify-walkin@example.com'
     'num_guests' = '2'
     'payment_type'  = 'Advance'
     'payment_method'= 'Cash'
@@ -144,10 +152,15 @@ $wpc = New-Object System.Net.Http.ByteArrayContent(,[System.IO.File]::ReadAllByt
 $wpc.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::Parse('image/jpeg')
 $wi.Add($wpc,'walkin_proof','walkin.jpg')
 $bw = $c.PostAsync("$base/admin/bookings.php", $wi).Result.Content.ReadAsStringAsync().Result
+$wiEmail = (& 'C:\xampp\mysql\bin\mysql.exe' -u root -N -e "USE eavs_homestay; SELECT email FROM bookings WHERE guest_name='verify-walkin';" 2>$null) -join ''
 if ($bw -match 'Fatal error|Uncaught') { Bad "admin walk-in POST throws a PHP fatal error" }
-elseif ($bw -match 'Attach a photo of the payment') { Bad "admin walk-in rejected despite a proof being uploaded" }
-else { Ok "admin walk-in creates a booking" }
+elseif ($wiEmail.Trim() -ne 'verify-walkin@example.com') { Bad "admin walk-in did not save the booking with the guest email" }
+else { Ok "admin walk-in creates a booking with the guest email" }
 & 'C:\xampp\mysql\bin\mysql.exe' -u root -e "USE eavs_homestay; DELETE FROM bookings WHERE guest_name='verify-walkin';" 2>$null
+# Remove only the proof files this run created (owner files predate $proofsBefore).
+Get-ChildItem $proofDir -File -ErrorAction SilentlyContinue |
+    Where-Object { -not $proofsBefore.ContainsKey($_.Name) } |
+    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
 $c.Dispose()
 
 Write-Host "`n[6] Apache error-log delta" -ForegroundColor Cyan
