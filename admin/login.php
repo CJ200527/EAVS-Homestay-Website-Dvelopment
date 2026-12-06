@@ -11,11 +11,24 @@ if($lockRemaining>0){
   $err='Too many attempts. Please wait '.$lockRemaining.' seconds and try again.';
 }elseif($_SERVER['REQUEST_METHOD']==='POST'){
   $u=$_POST['username']??'';$p=$_POST['password']??'';
+  $ip=$_SERVER['REMOTE_ADDR'] ?? '';
+  $conn->query("DELETE FROM login_attempts WHERE updated_at < DATE_SUB(NOW(), INTERVAL 1 DAY)");
+  // Throttle per username + IP in the database: a fresh cookie jar cannot reset it.
+  $thr=$conn->prepare("SELECT locked_until FROM login_attempts WHERE username=? AND ip=?");
+  $thr->bind_param('ss',$u,$ip);$thr->execute();
+  $trow=$thr->get_result()->fetch_assoc();$thr->close();
+  $dbLeft=($trow&&$trow['locked_until'])?max(0,strtotime($trow['locked_until'])-$now):0;
+  if($dbLeft>0){
+    $lockRemaining=$dbLeft;
+    $err='Too many attempts. Please wait '.$dbLeft.' seconds and try again.';
+  }else{
   $st=$conn->prepare("SELECT * FROM admins WHERE username=?");$st->bind_param('s',$u);$st->execute();
   $a=$st->get_result()->fetch_assoc();
   if($a&&password_verify($p,$a['password_hash'])&&($a['active']??1)==1&&(int)($a['pending']??0)===0){
     session_regenerate_id(true);
     unset($_SESSION['login_fails'],$_SESSION['login_lock_until']);
+    $clear=$conn->prepare("DELETE FROM login_attempts WHERE username=? AND ip=?");
+    $clear->bind_param('ss',$u,$ip);$clear->execute();$clear->close();
     $_SESSION['admin']=$a['username'];$_SESSION['admin_role']=$a['role']??'staff';$_SESSION['admin_id']=$a['id'];
     $_SESSION['last_activity']=time();
     $stamp=$conn->prepare("UPDATE admins SET last_login_at=NOW() WHERE id=?");$stamp->bind_param('i',$a['id']);$stamp->execute();
@@ -29,14 +42,21 @@ if($lockRemaining>0){
   }elseif($known&&($a['active']??1)!=1){
     $err='This account is deactivated. Contact the owner.';
   }else{
-    $fails=(int)($_SESSION['login_fails'] ?? 0)+1;
-    if($fails>=$maxAttempts){
-      $_SESSION['login_fails']=0;$_SESSION['login_lock_until']=$now+$lockSeconds;
-      $err='Too many attempts. Please wait '.$lockSeconds.' seconds and try again.';
+    $up=$conn->prepare("INSERT INTO login_attempts (username,ip,fails,locked_until) VALUES (?,?,1,NULL)
+                        ON DUPLICATE KEY UPDATE fails=fails+1,
+                        locked_until=IF(fails>=?,DATE_ADD(NOW(),INTERVAL ? SECOND),locked_until)");
+    $up->bind_param('ssii',$u,$ip,$maxAttempts,$lockSeconds);$up->execute();$up->close();
+    $chk=$conn->prepare("SELECT locked_until FROM login_attempts WHERE username=? AND ip=?");
+    $chk->bind_param('ss',$u,$ip);$chk->execute();
+    $crow=$chk->get_result()->fetch_assoc();$chk->close();
+    $left=($crow&&$crow['locked_until'])?max(0,strtotime($crow['locked_until'])-$now):0;
+    if($left>0){
+      $lockRemaining=$left;
+      $err='Too many attempts. Please wait '.$left.' seconds and try again.';
     }else{
-      $_SESSION['login_fails']=$fails;
       $err='Invalid username or password.';
     }
+  }
   }
 }
 ?>
@@ -69,6 +89,7 @@ if($lockRemaining>0){
 <?php endif; ?>
 <?php if(isset($_GET['out'])): ?><div class="toast-card toast-success"><span class="toast-icon">✓</span><span class="toast-message">You're signed out. See you soon.</span><button type="button" class="toast-close" onclick="this.parentNode.remove()">✕</button></div><?php endif; ?>
 <?php if(isset($_GET['expired'])): ?><div class="toast-card toast-error"><span class="toast-icon">✕</span><span class="toast-message">Your session ended because it was idle. Please sign in again.</span><button type="button" class="toast-close" onclick="this.parentNode.remove()">✕</button></div><?php endif; ?>
+<?php if(isset($_GET['revoked'])): ?><div class="toast-card toast-error"><span class="toast-icon">✕</span><span class="toast-message">That account is no longer active. Contact the owner.</span><button type="button" class="toast-close" onclick="this.parentNode.remove()">✕</button></div><?php endif; ?>
 </div>
 <div class="login-wrap"><div class="login-card">
 <img src="../assets/images/logo.jpg" alt="EAV's Homestay logo" class="login-logo">

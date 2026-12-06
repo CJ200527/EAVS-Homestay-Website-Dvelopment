@@ -27,6 +27,7 @@ foreach ($rows as $r) { $sumTotal += (float)$r['total_amount']; $sumPaid += (flo
 $sumBal = max(0, $sumTotal - $sumPaid);
 $rangeLbl = date('M j, Y', strtotime($from)) . ' – ' . date('M j, Y', strtotime($to));
 
+$bno = function ($id) { return 'BKNG-' . str_pad((string)$id, 3, '0', STR_PAD_LEFT); };
 $export = $_GET['export'] ?? '';
 if ($export === 'csv') {
     $out = [];
@@ -82,7 +83,6 @@ $qs = function ($over = []) use ($from, $to, $status, $room, $q, $paid, $bal) {
         'paid' => $paid ? '1' : '', 'bal' => $bal ? '1' : ''], $over);
     return http_build_query($p);
 };
-$bno = function ($id) { return 'BKNG-' . str_pad((string)$id, 3, '0', STR_PAD_LEFT); };
 admin_shell_open('Booking Register', 'reports', false, false, 'paper');
 admin_strip('Booking Register', $rangeLbl . ' • ' . count($rows) . ' record(s)',
     '<a class="btn btn-outline-secondary btn-sm" href="reports.php">← Back to reports</a>');

@@ -2,6 +2,18 @@
 if(!isset($_SESSION['admin'])){header('Location: login.php');exit;}
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../config/helpers.php';
+// Live account check: deactivating, rejecting or deleting an account ends its
+// session on the next request; a role change takes effect immediately too.
+$aid = (int)($_SESSION['admin_id'] ?? 0);
+$ast = $conn->prepare('SELECT role, active, pending FROM admins WHERE id=?');
+$ast->bind_param('i', $aid); $ast->execute();
+$account = $ast->get_result()->fetch_assoc(); $ast->close();
+if (!$account || (int)$account['active'] !== 1 || (int)$account['pending'] !== 0) {
+    $_SESSION = [];
+    if (session_status() === PHP_SESSION_ACTIVE) session_destroy();
+    header('Location: login.php?revoked=1'); exit;
+}
+$_SESSION['admin_role'] = $account['role'];
 // Optional idle sign-out (Settings > Alerts & access; 0 = never).
 $idleMin = setting_int('session_idle_minutes', 0);
 if ($idleMin > 0) {

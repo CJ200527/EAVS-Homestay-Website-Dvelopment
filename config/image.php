@@ -33,6 +33,11 @@ function image_store($file, $relDir, $prefix, &$err, $maxSide = 2000, $quality =
     $base = $prefix . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4));
     $abs = $dir . '/' . $base . '.' . ($ext === 'jpeg' ? 'jpg' : $ext);
     if (!move_uploaded_file($file['tmp_name'], $abs)) { $err = 'Could not save the uploaded image.'; return null; }
+    // The bytes must really be an image, not just carry an image extension.
+    $info = @getimagesize($abs);
+    if (!$info || !in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true)) {
+        @unlink($abs); $err = 'That file is not a valid JPG, PNG or WebP image.'; return null;
+    }
     $abs = image_shrink($abs, $ext, $maxSide, $quality);
     return $relDir . '/' . basename($abs);
 }

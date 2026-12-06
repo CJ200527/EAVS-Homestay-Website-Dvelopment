@@ -138,7 +138,7 @@ admin_strip('Users','Owner, admin and staff accounts', '');
     <a class="stretched-link" href="users.php?frole=staff" aria-label="View staff accounts"></a>
   </div></div>
 </div>
-<?php if($msg): ?><div class="alert alert-info"><?php echo esc($msg); ?></div><?php endif; ?>
+<?php echo toast_script($msg); ?>
 <div class="ad-card glass tool-card"><div class="toolbelt">
 <form method="get" data-toast-form class="tool-left">
 <input name="q" class="form-control" placeholder="Search name, username or email" value="<?php echo esc($q); ?>">

@@ -86,6 +86,7 @@ if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['new_booking'])){
   if(!empty($_FILES['walkin_proof']['name'])) $proof=money_store_proof($_FILES['walkin_proof'],$pErr,'walkin');
   if(strlen($name)<2)$msg='Enter guest name.';
   elseif(strlen($phone)<7)$msg='Enter valid phone.';
+  elseif(!valid_ymd($ci)||!valid_ymd($co))$msg='Enter valid check-in and check-out dates.';
   elseif($ci>=$co)$msg='Check-out must be after check-in.';
   elseif(!$rm||($rm['status']??'active')!=='active')$msg='Room is not active.';
   elseif(!$proof)$msg=$pErr ?: 'Attach a photo of the payment as evidence.';
@@ -117,6 +118,7 @@ if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['edit_id'])){
   $pt=in_array($_POST['payment_type']??'Advance',['Advance','Full'],true)?$_POST['payment_type']:'Advance';
   $b=$conn->query("SELECT * FROM bookings WHERE id=$id")->fetch_assoc();
   if(!$b) $msg='Booking not found.';
+  elseif(!valid_ymd($ci)||!valid_ymd($co)) $msg='Enter valid check-in and check-out dates.';
   elseif($ci>=$co) $msg='Check-out must be after check-in.';
   elseif($b['booking_status']!=='Declined' && !is_room_available($conn,$b['room_id'],$ci,$co,$id)) $msg='New dates overlap another confirmed booking.';
   else {

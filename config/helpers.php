@@ -77,6 +77,11 @@ function phone_href($phone) {
 function nights_between($in, $out) {
     return (int) ((strtotime($out) - strtotime($in)) / 86400);
 }
+// Strict Y-m-d gate: malformed dates must never reach date math or SQL.
+function valid_ymd($s) {
+    return is_string($s) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $s)
+        && checkdate((int)substr($s, 5, 2), (int)substr($s, 8, 2), (int)substr($s, 0, 4));
+}
 function peso($n) {
     return '₱' . number_format((float)$n, 2);
 }
@@ -87,6 +92,7 @@ function peso_compact($n) {
     return '₱' . number_format($n);
 }
 function is_room_available($conn, $room_id, $check_in, $check_out, $exclude_id = 0) {
+    if (!valid_ymd($check_in) || !valid_ymd($check_out) || $check_in >= $check_out) return false;
     // Overlap rule: existing.check_in < new.check_out AND existing.check_out > new.check_in
     // Confirmed / CheckedIn block inventory. A confirmed booking already paid, so
     // the hold is what stops a second guest from paying for the same night.
@@ -97,34 +103,6 @@ function is_room_available($conn, $room_id, $check_in, $check_out, $exclude_id =
     $st->execute();
     $r = $st->get_result()->fetch_assoc();
     return ((int)$r['c'] === 0);
-}
-function room_booked_dates($conn, $room_id) {
-    $dates = [];
-    $st = $conn->prepare("SELECT check_in, check_out FROM bookings WHERE room_id=? AND booking_status IN (" . blocking_status_sql() . ")");
-    $st->bind_param('i', $room_id);
-    $st->execute();
-    $res = $st->get_result();
-    while ($row = $res->fetch_assoc()) { $dates[] = $row; }
-    return $dates;
-}
-// ---- Concurrency: serialise check-then-insert for a single room ------------
-// A plain SELECT-then-INSERT lets two simultaneous requests both pass the
-// overlap check before either row exists (double booking). Locking the room row
-// with FOR UPDATE inside a transaction makes the second request wait, then see
-// the first one's row and correctly reject.
-function reserve_booking($conn, $room_id, $check_in, $check_out, $exclude_id = 0) {
-    $conn->begin_transaction();
-    // Lock the room row for the duration of the transaction.
-    $lock = $conn->prepare('SELECT id FROM rooms WHERE id=? FOR UPDATE');
-    $lock->bind_param('i', $room_id);
-    $lock->execute();
-    $lock->get_result()->fetch_assoc();
-    $ok = is_room_available($conn, $room_id, $check_in, $check_out, $exclude_id);
-    if (!$ok) { $conn->rollback(); return false; }
-    return $ok; // caller must commit after inserting, or rollback()
-}
-function commit_or_rollback($conn, $ok) {
-    if ($ok) { $conn->commit(); } else { $conn->rollback(); }
 }
 function esc($s) { return htmlspecialchars($s ?? '', ENT_QUOTES, 'UTF-8'); }
 // Flash toast (survives one redirect, rendered by admin shell as a toast card)

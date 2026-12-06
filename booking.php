@@ -1,4 +1,4 @@
-<?php require 'config/db.php'; require 'config/helpers.php'; require 'config/money.php';
+<?php require 'config/session.php'; require 'config/db.php'; require 'config/helpers.php'; require 'config/money.php';
 money_expire_stale_holds($conn);
 $today=date('Y-m-d');
 $rooms = $conn->query("SELECT * FROM rooms WHERE status='active'")->fetch_all(MYSQLI_ASSOC);
@@ -27,6 +27,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   if(strlen($name)<2)$errors[]='Enter full name.';
   if(strlen($phone)<7)$errors[]='Enter valid phone number.';
   if($ci===''||$co==='')$errors[]='Select your check-in and check-out dates.';
+  elseif(!valid_ymd($ci)||!valid_ymd($co))$errors[]='Enter valid check-in and check-out dates.';
   elseif($ci<$today)$errors[]='Check-in date cannot be in the past.';
   elseif($ci>=$co)$errors[]='Check-out must be after check-in.';
   if($guests<1||$guests>12)$errors[]='Number of guests must be between 1 and 12.';
@@ -73,6 +74,10 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
       else {
         $bid=$ins->insert_id;
         money_event($conn,$bid,'created',0,$pmethod,null,$proof,'Booking created at the website. Intended: '.$ptype.' via '.$pmethod.'. Awaiting staff verification.','guest');
+        // Only the browser that created the booking may open its receipt.
+        if (!isset($_SESSION['booking_receipts']) || !is_array($_SESSION['booking_receipts'])) $_SESSION['booking_receipts'] = [];
+        $_SESSION['booking_receipts'][$bid] = time();
+        if (count($_SESSION['booking_receipts']) > 10) $_SESSION['booking_receipts'] = array_slice($_SESSION['booking_receipts'], -10, null, true);
         $conn->commit(); header("Location: booking-success.php?id=".$bid); exit;
       }
     }
@@ -207,7 +212,7 @@ $sumTermsOk = $pref['agree']==='1';
         <div class="col-12">
           <div class="nights-line">
             <span><b id="nightsPill"><?php echo $sumNights ? $sumNightsText : 'Select dates'; ?></b></span>
-            <span>Check-in from <?php echo policy_check_in(); ?> · check-out by <?php echo policy_check_out(); ?></span>
+            <span>Check-in from <?php echo esc(policy_check_in()); ?> · check-out by <?php echo esc(policy_check_out()); ?></span>
           </div>
         </div>
         <div class="col-md-7">
@@ -372,7 +377,7 @@ $sumTermsOk = $pref['agree']==='1';
 
 <script>
 // Offline room data (local, no fetch needed for card swap; availability still uses local PHP endpoint)
-const ROOMS = <?php echo json_encode($roomPayload, JSON_UNESCAPED_UNICODE); ?>;
+const ROOMS = <?php echo json_encode($roomPayload, JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT); ?>;
 const RESFEE = <?php echo (float)policy_fee(); ?>;
 const byId = id => document.getElementById(id);
 const money = n => '₱' + Number(n).toLocaleString('en-PH', {minimumFractionDigits: 2, maximumFractionDigits: 2});

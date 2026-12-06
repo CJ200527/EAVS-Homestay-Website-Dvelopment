@@ -12,6 +12,9 @@ if ($mysqli->connect_error) die('MySQL not running in XAMPP: '.$mysqli->connect_
 $mysqli->query("CREATE DATABASE IF NOT EXISTS eavs_homestay CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci");
 $mysqli->select_db('eavs_homestay');
 $sql = file_get_contents(__DIR__.'/database.sql');
+// Remove comments before splitting: a semicolon inside a comment would cut a statement.
+$sql = preg_replace('/^\s*--.*$/m','',$sql);
+$sql = preg_replace('~/\*.*?\*/~s','',$sql);
 // strip CREATE DATABASE / USE lines, run the rest
 $sql = preg_replace('/CREATE DATABASE.*?;/is','',$sql);
 $sql = preg_replace('/USE\s+.*?;/i','',$sql);
@@ -46,6 +49,7 @@ foreach ([
   "ALTER TABLE admins ADD COLUMN IF NOT EXISTS last_name VARCHAR(80) NULL DEFAULT NULL",
   "ALTER TABLE admins ADD COLUMN IF NOT EXISTS email VARCHAR(120) NULL DEFAULT NULL",
   "CREATE TABLE IF NOT EXISTS settings (skey VARCHAR(60) NOT NULL PRIMARY KEY, svalue TEXT NOT NULL, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+  "CREATE TABLE IF NOT EXISTS login_attempts (username VARCHAR(80) NOT NULL, ip VARCHAR(45) NOT NULL, fails INT NOT NULL DEFAULT 0, locked_until DATETIME NULL DEFAULT NULL, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY (username,ip)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 ] as $q) $mysqli->query($q);
 if (!$mysqli->query("SHOW INDEX FROM admins WHERE Key_name='admins_email_uq'")->num_rows)
   $mysqli->query("ALTER TABLE admins ADD UNIQUE KEY admins_email_uq (email)");

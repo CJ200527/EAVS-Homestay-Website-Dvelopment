@@ -33,7 +33,7 @@ $perk = trim((string)($room['perk_note'] ?? ''));
       <tr><td><b>Price:</b></td><td class="price"><b><?php echo peso($room['price_per_night']); ?></b> /night</td></tr>
       <tr><td><b>Capacity:</b></td><td>Up to <?php echo (int)$room['capacity']; ?> guests</td></tr>
       <tr><td><b>Bed:</b></td><td><?php echo esc(room_bed_label($room)); ?></td></tr>
-      <tr><td><b>Check-in / out:</b></td><td>From <?php echo policy_check_in(); ?> · by <?php echo policy_check_out(); ?></td></tr>
+      <tr><td><b>Check-in / out:</b></td><td>From <?php echo esc(policy_check_in()); ?> · by <?php echo esc(policy_check_out()); ?></td></tr>
     </table>
     <p><?php echo esc($room['description']); ?></p>
     <?php if($perk!==''): ?><div class="alert alert-warning"><?php echo stripos($perk,'scooter')!==false?'🛵':'🎁'; ?> <b><?php echo esc($perk); ?></b></div><?php endif; ?>

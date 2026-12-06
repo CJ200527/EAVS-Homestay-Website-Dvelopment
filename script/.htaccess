@@ -1,0 +1,9 @@
+# Demo-data tools are for this computer only. On a live host this folder
+# must be deleted; until then Apache refuses requests that are not local.
+<IfModule mod_authz_core.c>
+  Require local
+</IfModule>
+<IfModule !mod_authz_core.c>
+  Order deny,allow
+  Deny from all
+</IfModule>

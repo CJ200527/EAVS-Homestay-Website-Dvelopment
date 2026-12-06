@@ -69,7 +69,7 @@ $minPrice = $rooms ? min(array_map(fn($r)=>(float)$r['price_per_night'], $rooms)
         <div class="stay-card__meta">
           <span>Up to <?php echo (int)$r['capacity']; ?> guests</span>
           <span><?php echo esc(room_bed_label($r)); ?></span>
-          <span>Check-in <?php echo policy_check_in(); ?></span>
+          <span>Check-in <?php echo esc(policy_check_in()); ?></span>
         </div>
         <?php if($desc): ?><p class="stay-card__desc"><?php echo esc($desc); ?></p><?php endif; ?>
         <?php if($amen): ?>

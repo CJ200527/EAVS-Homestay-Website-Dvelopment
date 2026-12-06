@@ -149,22 +149,7 @@ $GLOBALS['strip_notif_n']=$notif_n; $GLOBALS['strip_notif_items']=$notif_items;
 function admin_shell_close() { ?>
 </div></div>
 <script src="../assets/vendor/bootstrap.bundle.min.js?v=20251017"></script>
-<script src="../assets/vendor/fullcalendar.min.js?v=20251017"></script>
 <script src="../assets/js/admin.js?v=20261206b"></script>
-<script>
-// Generic confirm modal for admin actions (offline Bootstrap)
-function askConfirm(msg, href){
-  document.getElementById('cfMsg').textContent = msg;
-  document.getElementById('cfBtn').href = href;
-  new bootstrap.Modal(document.getElementById('cfModal')).show();
-  return false;
-}
-</script>
-<div class="modal fade" id="cfModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
-<div class="modal-header"><h5 class="modal-title serif">Please confirm</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
-<div class="modal-body" id="cfMsg"></div>
-<div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><a id="cfBtn" href="#" class="btn btn-ocean" style="background:#0A4A7A;color:#fff">Confirm</a></div>
-</div></div></div>
 <!-- Two-step guard: form[data-guard="1|2"] -> confirm -> (own password) -> submit. JS in admin.js. -->
 <div class="modal fade" id="guard1" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
 <div class="modal-header"><h5 class="modal-title serif" id="guard1Title">Please confirm</h5><button class="btn-close" data-bs-dismiss="modal" type="button"></button></div>

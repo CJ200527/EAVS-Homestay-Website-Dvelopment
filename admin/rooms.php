@@ -1,4 +1,5 @@
 <?php require_once 'auth.php'; require_once '../config/db.php'; require_once '../config/helpers.php'; require_once '../config/image.php'; require_once 'layout.php';
+require_admin(); // Rooms inventory is Admin/Owner territory; staff run bookings.
 $msg=''; $edit=null; $editGallery=[];
 function room_gallery_add($conn, $roomId, $files, &$err) {
   $count=(int)($conn->query("SELECT COUNT(*) c FROM room_images WHERE room_id=".(int)$roomId)->fetch_assoc()['c']);
@@ -175,7 +176,7 @@ admin_strip('Rooms','Check, add and edit units', '');
   <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
 </div>
 <?php endif; ?>
-<?php if($msg): ?><div class="alert alert-info"><?php echo esc($msg); ?></div><?php endif; ?>
+<?php echo toast_script($msg); ?>
 <div class="ad-card glass tool-card"><div class="toolbelt">
 <form method="get" data-toast-form class="tool-left">
 <input name="q" class="form-control" placeholder="Search name / color" value="<?php echo esc($q); ?>">
@@ -354,7 +355,7 @@ Free Wi-Fi</textarea><small class="eavm-hint">One per line. Guests see each as a
 <tr><td><b>Capacity</b></td><td>Up to <?php echo (int)$r['capacity']; ?> guests</td></tr>
 <tr><td><b>Bed</b></td><td><?php echo esc(room_bed_label($r)); ?></td></tr>
 <tr><td><b>Color</b></td><td><?php echo esc($r['color']); ?></td></tr>
-<tr><td><b>Check-in / out</b></td><td>From <?php echo policy_check_in(); ?> · by <?php echo policy_check_out(); ?></td></tr>
+<tr><td><b>Check-in / out</b></td><td>From <?php echo esc(policy_check_in()); ?> · by <?php echo esc(policy_check_out()); ?></td></tr>
 <tr><td><b>Created</b></td><td><small class="text-muted"><?php echo esc(fmt_dt($r['created_at'])); ?></small></td></tr></table>
 <p><?php echo esc($r['description']); ?></p>
 <?php $ma=room_amenities($r); if($ma): ?><h6 class="serif">Amenities</h6><ul class="mb-3"><?php foreach($ma as $a): ?><li><?php echo room_amenity_icon($a); ?> <?php echo esc($a); ?></li><?php endforeach; ?></ul><?php endif; ?>

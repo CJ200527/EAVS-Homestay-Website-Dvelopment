@@ -1,9 +1,15 @@
-<?php require 'config/db.php'; require 'config/helpers.php'; require 'config/money.php';
+<?php require 'config/session.php'; require 'config/db.php'; require 'config/helpers.php'; require 'config/money.php';
 $id=(int)($_GET['id']??0);
+// A receipt is private: only the booking browser (or a signed-in admin) may read it.
+$allowed = isset($_SESSION['admin']) || isset($_SESSION['booking_receipts'][$id]);
 $st=$conn->prepare("SELECT b.*, r.room_name, r.image_urls, r.profile_image FROM bookings b JOIN rooms r ON r.id=b.room_id WHERE b.id=?");
-$st->bind_param('i',$id);$st->execute();$b=$st->get_result()->fetch_assoc();
+$st->bind_param('i',$id);$st->execute();$row=$st->get_result()->fetch_assoc();$st->close();
+$b=$allowed ? $row : null;
 require 'includes/header.php';
-if(!$b){echo "<div class='container section'><div class='alert alert-danger'>Booking not found.</div></div>"; require 'includes/footer.php'; exit;}
+if(!$b){
+  echo "<div class='container section'><div class='alert alert-danger'>This receipt is not available in this browser. For your privacy, receipts open only for the device that made the booking — message us with your booking reference if you need a copy.</div><a href='index.php' class='btn btn-outline-ink btn-pill'>Back to Home</a> <a href='booking.php' class='btn btn-warning btn-pill ms-2'>Book a stay</a></div>";
+  require 'includes/footer.php'; exit;
+}
 $nn=nights_between($b['check_in'],$b['check_out']);
 $verified = money_is_verified($b);
 $payLabel = $verified ? $b['payment_status'] : 'Awaiting verification';
@@ -39,7 +45,7 @@ $statusLabel = $b['booking_status'].' · '.$payLabel;
 <tr><td><b>Payment:</b></td><td><b><?php echo $verified?'Verified':'Awaiting staff verification'; ?></b></td></tr>
 <tr><td><b>Paid so far:</b></td><td><?php echo peso($b['amount_paid']); ?> · Balance: <?php echo peso($b['total_amount']-$b['amount_paid']); ?></td></tr>
 <?php if(!$verified && !empty($b['hold_expires_at'])): ?><tr><td><b>Hold until:</b></td><td><?php echo date('M j, Y g:i A', strtotime($b['hold_expires_at'])); ?></td></tr><?php endif; ?>
-<tr><td><b>Check-in:</b></td><td>From <?php echo policy_check_in(); ?> · Check-out by <?php echo policy_check_out(); ?></td></tr>
+<tr><td><b>Check-in:</b></td><td>From <?php echo esc(policy_check_in()); ?> · Check-out by <?php echo esc(policy_check_out()); ?></td></tr>
 <tr><td><b>Status:</b></td><td><?php echo status_badge($payLabel); ?> <?php echo status_badge($b['booking_status']); ?></td></tr>
 </table>
 </div>

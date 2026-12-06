@@ -111,6 +111,16 @@ CREATE TABLE IF NOT EXISTS settings (
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Login throttling independent of the browser session (username + IP).
+CREATE TABLE IF NOT EXISTS login_attempts (
+  username VARCHAR(80) NOT NULL,
+  ip VARCHAR(45) NOT NULL,
+  fails INT NOT NULL DEFAULT 0,
+  locked_until DATETIME NULL DEFAULT NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (username, ip)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 INSERT INTO settings (skey, svalue) VALUES
 ('homestay_name', 'EAV''s Homestay'),
 ('homestay_tagline', 'Oceanfront 2-room homestay in Camiguin. Ocean blue comfort, warm wood hospitality.'),
