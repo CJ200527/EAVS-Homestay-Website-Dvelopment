@@ -3,15 +3,50 @@
 // Deletes ONLY the demo bookings injected by inject-demo.php (guest names start
 // with DEMO-), their ledger rows and their proof files. Real bookings are never
 // touched. Resets the auto numbers so the next booking starts at 1.
-// Open: http://localhost/EAVS%20Homestay%20Website%20Development/script/remove-demo.php
-$remote = $_SERVER['REMOTE_ADDR'] ?? '';
-if (!in_array($remote, ['127.0.0.1', '::1'], true)) {
-    http_response_code(404);
-    exit('Not found');
+// Open the page in a browser, or run it directly from VS Code / a terminal:
+//   php script/remove-demo.php
+$isCli = PHP_SAPI === 'cli';
+if (!$isCli) {
+    $remote = $_SERVER['REMOTE_ADDR'] ?? '';
+    if (!in_array($remote, ['127.0.0.1', '::1'], true)) {
+        http_response_code(404);
+        exit('Not found');
+    }
 }
 
 require __DIR__ . '/../config/db.php';
 require __DIR__ . '/../config/helpers.php';
+
+function demo_remove($conn) {
+    // Proof files that belong only to demo rows (shared demo proof is kept).
+    $files = [];
+    $q = $conn->query("SELECT proof_image p FROM bookings WHERE guest_name LIKE 'DEMO-%' AND proof_image IS NOT NULL
+        UNION
+        SELECT e.proof_image p FROM booking_events e
+        JOIN bookings b ON b.id = e.booking_id
+        WHERE b.guest_name LIKE 'DEMO-%' AND e.proof_image IS NOT NULL");
+    while ($r = $q->fetch_assoc()) $files[$r['p']] = true;
+
+    $del = $conn->query("DELETE FROM bookings WHERE guest_name LIKE 'DEMO-%'");
+    if (!$del) throw new RuntimeException($conn->error);
+    $count = $conn->affected_rows;
+
+    $filesDeleted = 0;
+    foreach (array_keys($files) as $rel) {
+        if (basename($rel) === 'demo-proof.jpg' || basename($rel) === 'demo-proof.png') continue;
+        if (strpos($rel, 'uploads/proofs/') !== 0) continue;
+        $abs = dirname(__DIR__) . '/' . $rel;
+        if (is_file($abs) && @unlink($abs)) $filesDeleted++;
+    }
+
+    $maxB = (int)$conn->query("SELECT COALESCE(MAX(id),0) m FROM bookings")->fetch_assoc()['m'];
+    $maxE = (int)$conn->query("SELECT COALESCE(MAX(id),0) m FROM booking_events")->fetch_assoc()['m'];
+    $conn->query("ALTER TABLE bookings AUTO_INCREMENT=" . ($maxB + 1));
+    $conn->query("ALTER TABLE booking_events AUTO_INCREMENT=" . ($maxE + 1));
+
+    $left = (int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE guest_name NOT LIKE 'DEMO-%'")->fetch_assoc()['c'];
+    return ['count' => $count, 'files' => $filesDeleted, 'next' => $maxB + 1, 'left' => $left];
+}
 
 $demoCount = (int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE guest_name LIKE 'DEMO-%'")->fetch_assoc()['c'];
 $realCount = (int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE guest_name NOT LIKE 'DEMO-%'")->fetch_assoc()['c'];
@@ -23,40 +58,29 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
     if ($demoCount === 0) {
         $error = 'There is no demo data to remove.';
     } else {
-        $conn->begin_transaction();
         try {
-            // Proof files that belong only to demo rows (shared demo proof is kept).
-            $files = [];
-            $q = $conn->query("SELECT proof_image p FROM bookings WHERE guest_name LIKE 'DEMO-%' AND proof_image IS NOT NULL
-                UNION
-                SELECT e.proof_image p FROM booking_events e
-                JOIN bookings b ON b.id = e.booking_id
-                WHERE b.guest_name LIKE 'DEMO-%' AND e.proof_image IS NOT NULL");
-            while ($r = $q->fetch_assoc()) $files[$r['p']] = true;
-
-            $del = $conn->query("DELETE FROM bookings WHERE guest_name LIKE 'DEMO-%'");
-            $count = $conn->affected_rows;
-
-            $filesDeleted = 0;
-            foreach (array_keys($files) as $rel) {
-                if (basename($rel) === 'demo-proof.jpg' || basename($rel) === 'demo-proof.png') continue;
-                if (strpos($rel, 'uploads/proofs/') !== 0) continue;
-                $abs = dirname(__DIR__) . '/' . $rel;
-                if (is_file($abs) && @unlink($abs)) $filesDeleted++;
-            }
-
-            $maxB = (int)$conn->query("SELECT COALESCE(MAX(id),0) m FROM bookings")->fetch_assoc()['m'];
-            $maxE = (int)$conn->query("SELECT COALESCE(MAX(id),0) m FROM booking_events")->fetch_assoc()['m'];
-            $conn->query("ALTER TABLE bookings AUTO_INCREMENT=" . ($maxB + 1));
-            $conn->query("ALTER TABLE booking_events AUTO_INCREMENT=" . ($maxE + 1));
-
-            $conn->commit();
-            $removed = ['count' => $count, 'files' => $filesDeleted, 'next' => $maxB + 1, 'left' => $realCount];
+            $removed = demo_remove($conn);
             $demoCount = 0;
         } catch (Throwable $e) {
-            $conn->rollback();
             $error = 'Removal failed: ' . $e->getMessage();
         }
+    }
+}
+
+if ($isCli) {
+    echo "EAV's Homestay - demo data remover\n";
+    if ($demoCount === 0) {
+        echo "Nothing to remove.\n";
+        exit(0);
+    }
+    try {
+        $r = demo_remove($conn);
+        echo 'Removed ' . $r['count'] . ' demo booking(s) and ' . $r['files'] . " proof file(s).\n";
+        echo $r['left'] . ' real booking(s) kept. Next booking number: #' . $r['next'] . ".\n";
+        exit(0);
+    } catch (Throwable $e) {
+        echo 'Removal failed: ' . $e->getMessage() . "\n";
+        exit(1);
     }
 }
 

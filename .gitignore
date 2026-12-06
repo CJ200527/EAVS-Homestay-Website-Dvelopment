@@ -7,3 +7,9 @@
 
 # QA scratch (screenshots, throwaway browser cookies)
 /tools/.qa/
+
+# Generated upload package (rebuild with build-deploy.bat)
+/deploy/
+
+# A JDK once extracted here by mistake; never part of the site.
+/script/oracleJdk-27/

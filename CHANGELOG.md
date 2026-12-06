@@ -1,5 +1,20 @@
 # Changelog — EAV's Homestay
 
+## [v0.22.0] — Deployment package + clean file tree (2026-12-06)
+**Why:** get the project ready to upload without touching the paths the local demo depends on.
+- **File tree:** QA report (DOCX/PDF), ERP analysis DOCX, Gantt XLSX and `activity_assets/` moved into `docs/`. The stray 370 MB `script/oracleJdk-27/` was removed. `.gitignore` now ignores `/deploy/` and that JDK path.
+- **`tools/build-deploy.ps1` + root `build-deploy.bat`:** rebuilds `deploy/eavs-homestay/` from an explicit runtime list (63 files, 6.2 MB) — seven guest pages, `admin/`, `config/`, `includes/`, `assets/` (without the unused `fullcalendar.min.js`), empty `uploads/proofs/` + `assets/images/rooms|profiles/`. Never copies `install.php`, `script/`, `tools/`, `docs/`, `database.sql`, originals, backups or `.git`.
+- **`uploads/.htaccess` (new):** disables directory listing and denies PHP/CGI/HTML/SVG execution under guest uploads; shipped in the package and mirrored locally.
+- **`docs/deploy-checklist.md` (new):** click-only DB creation, `database.sql` import, upload, `config/db.php`, PHP limits/timezone, first sign-in and smoke test.
+- **Verified against the package alone** (`php -S 127.0.0.1:8099`, docroot = deploy folder): guest pages and admin login/dashboard/bookings/rooms/users/settings/reports all 200 with no PHP leaks; `admin/123` signs in; a booking POST stored its proof, reserved the dates and opened the receipt. Test rows/proofs were deleted and AUTO_INCREMENT reset to 1. `verify.ps1` ALL GREEN.
+- README structure/status refreshed; AGENTS.md gained the deployment rule.
+
+## [v0.21.10] — Demo tools run from VS Code too (2026-12-06)
+**Why:** owner wants to run the inject/remove tools from VS Code instead of pasting browser URLs; the editor's Run button failed with `php.executables` missing.
+- Both tools now detect the CLI (`PHP_SAPI === 'cli'`): `php script/inject-demo.php` injects and prints a per-booking summary, `php script/remove-demo.php` removes and prints counts. Running the injector twice still refuses; running the remover with nothing present says so. The HTTP-only `REMOTE_ADDR` localhost guard stays for browser requests, and the pages are unchanged.
+- VS Code configured to use XAMPP: user setting `"php.executables": { "php": "C:\\xampp\\php\\php.exe" }` and `php.validate.executablePath` set to the same binary (settings backed up as `settings.json.bak-20261206` before the edit).
+- Verified: CLI inject → 74 bookings; CLI remove → 0 bookings, 0 events, AUTO_INCREMENT 1; browser GET/POST inject→remove still 200; `verify.ps1` ALL GREEN.
+
 ## [v0.21.9] — Clean deployment data + click-run demo tools (2026-12-06)
 **Why:** owner order — remove the demo data before committing, reset the auto numbers, keep rooms and users, and give him click-only scripts to inject/remove analytics demo data before a presentation.
 - **Database reset:** all booking rows and ledger rows deleted (`bookings` + `booking_events` = 0), both AUTO_INCREMENT back to 1, `login_attempts` cleared. Rooms (2 active), `room_images`, admins and settings are untouched. Proof files belonging to the deleted rows were removed; `uploads/proofs/demo-proof.jpg` is kept as the shared demo thumbnail.

@@ -2,13 +2,18 @@
 // script/inject-demo.php — LOCAL ONLY.
 // Injects labelled demo bookings (guest names start with DEMO-) so the dashboard,
 // revenue and occupancy reports have something to show. Never deletes real rows.
-// Open: http://localhost/EAVS%20Homestay%20Website%20Development/script/inject-demo.php
+// Open the page in a browser, or run it directly from VS Code / a terminal:
+//   php script/inject-demo.php
+// (VS Code needs "php.executables": { "php": "C:\\xampp\\php\\php.exe" }.)
 date_default_timezone_set('Asia/Manila'); // match MySQL NOW() on XAMPP
 
-$remote = $_SERVER['REMOTE_ADDR'] ?? '';
-if (!in_array($remote, ['127.0.0.1', '::1'], true)) {
-    http_response_code(404);
-    exit('Not found');
+$isCli = PHP_SAPI === 'cli';
+if (!$isCli) {
+    $remote = $_SERVER['REMOTE_ADDR'] ?? '';
+    if (!in_array($remote, ['127.0.0.1', '::1'], true)) {
+        http_response_code(404);
+        exit('Not found');
+    }
 }
 
 require __DIR__ . '/../config/db.php';
@@ -398,6 +403,34 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
         $result = demo_inject($conn, $rooms);
         if (isset($result['error'])) { $error = $result['error']; $result = null; }
     }
+}
+
+if ($isCli) {
+    echo "EAV's Homestay - demo data injector\n";
+    if ($demoCount > 0) {
+        echo "Demo data is already present ($demoCount bookings).\nRun script/remove-demo.php first.\n";
+        exit(1);
+    }
+    if (!$rooms) {
+        echo "No active rooms found. Add or activate a room first.\n";
+        exit(1);
+    }
+    $r = demo_inject($conn, $rooms);
+    if (isset($r['error'])) {
+        echo $r['error'] . "\n";
+        exit(1);
+    }
+    echo 'Injected ' . count($r['rows']) . " demo bookings.\n";
+    foreach ($r['rows'] as $row) {
+        echo '  #' . $row['id'] . '  ' . $row['name'] . '  ' . $row['room'] . '  ' . $row['dates']
+            . '  ' . $row['status'] . '  total ' . peso($row['total']) . '  paid ' . peso($row['paid']) . "\n";
+    }
+    $parts = [];
+    foreach ($r['byStatus'] as $s => $c) $parts[] = $c . ' ' . $s;
+    echo 'Statuses: ' . implode(', ', $parts) . "\n";
+    echo 'Stay value ' . peso($r['total']) . ', collected ' . peso($r['paid']) . ".\n";
+    echo "Remove with: php script/remove-demo.php\n";
+    exit(0);
 }
 ?>
 <!doctype html>
