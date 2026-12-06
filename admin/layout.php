@@ -74,7 +74,7 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
 <title><?php echo htmlspecialchars($title); ?> - EAV's Admin</title>
 <link rel="icon" href="../assets/images/logo.jpg">
 <link href="../assets/vendor/bootstrap.min.css?v=20251017" rel="stylesheet">
-<link href="../assets/css/admin.css?v=20261207e" rel="stylesheet">
+<link href="../assets/css/admin.css?v=20261207f" rel="stylesheet">
 <link href="../assets/css/reports.css?v=20261121" rel="stylesheet">
 </head><body<?php $bc=trim(($navi?'navi':($glass?'glass-dash':'')).($theme?' theme-'.$theme:'').($reduce_motion?' reduce-motion':'')); echo $bc?' class="'.$bc.'"':''; ?>>
 <?php if($glass && !$navi): ?><div class="glass-bg"></div><?php endif; ?>
@@ -166,10 +166,10 @@ function admin_strip($title, $subtitle, $actions='') {
         <?php endforeach; ?>
       </div>
     </div>
-    <div class="ad-user">
+    <a class="ad-user" href="settings.php?tab=profile" aria-label="Open my profile" title="My profile">
       <?php if($strip_photo): ?><img class="avatar avatar-img" src="../<?php echo esc($strip_photo); ?>" alt=""><?php else: ?><span class="avatar"><?php echo htmlspecialchars($strip_initial); ?></span><?php endif; ?>
       <span>Welcome, <b><?php echo htmlspecialchars($strip_display); ?></b><br><small class="badge bg-info"><?php echo htmlspecialchars($strip_role==='owner'?'Owner':($strip_role==='admin'?'Admin':'Staff')); ?></small></span>
-    </div>
+    </a>
   </div>
 </div>
 <?php }

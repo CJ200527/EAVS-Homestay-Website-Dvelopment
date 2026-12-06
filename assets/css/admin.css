@@ -1609,3 +1609,17 @@ body.theme-paper .brief-sound{border:1px dashed #C8A97E;color:#0A4A7A;background
   .head-strip .notif-bell{width:36px;height:36px;}
   .head-strip .notif-bell .nav-ic{width:19px;height:19px;}
 }
+
+/* ============================================================
+   Phone bar finish (v0.24.5)
+   The profile photo matches the 36px bell and the whole avatar is a
+   link to Settings -> My profile. Hover/focus ring marks it clickable;
+   desktop keeps its inline "Welcome, Name" text and 44px photo.
+   ============================================================ */
+.head-strip .ad-user{text-decoration:none;color:inherit;}
+body.theme-paper .head-strip .ad-user:hover .avatar{box-shadow:0 0 0 3px rgba(10,74,122,.18);}
+body.theme-paper .head-strip .ad-user:focus-visible{outline:none;}
+body.theme-paper .head-strip .ad-user:focus-visible .avatar{outline:2px solid var(--pp-ocean,#0A4A7A);outline-offset:3px;}
+@media(max-width:860px){
+  .head-strip .ad-user .avatar{width:36px;height:36px;flex:0 0 36px;font-size:.9rem;}
+}

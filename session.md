@@ -2,6 +2,9 @@
 
 > Token-saving file. Read this + README.md + AGENTS.md first. Do not re-scan images unless design changes.
 
+## Status (v0.24.5 current, handoff 2026-12-07)
+- **v0.24.5 profile shortcut:** the phone-bar photo is now 36 px (same as the bell) and the whole avatar is a link to settings.php?tab=profile, with hover ring and focus outline. Click verified headless (lands on My profile); desktop keeps 44 px + welcome text. ALL GREEN; deployed (admin.css/layout/helpers, `?v=20261207f`, APP_VERSION 0.24.5, db.php untouched).
+
 ## Status (v0.24.4 current, handoff 2026-12-07)
 - **v0.24.4 one-row phone bar:** portrait now matches landscape — burger · title + date · bell · profile photo (photo far right, bell to its left), welcome text hidden on phones. 54 px in both orientations (6% portrait / 14% landscape). Five admin pages scanned, no overflow. ALL GREEN; deployed (admin.css/layout/helpers, `?v=20261207e`, APP_VERSION 0.24.4, db.php untouched).
 

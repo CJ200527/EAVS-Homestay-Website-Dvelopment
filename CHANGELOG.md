@@ -1,5 +1,12 @@
 # Changelog — EAV's Homestay
 
+## [v0.24.5] — Profile photo matches the bell and opens My profile (2026-12-07)
+**Why:** on the phone bar the profile photo looked smaller than the bell, and the owner wanted a shortcut to their account.
+
+- `admin/layout.php`: `.ad-user` is now an anchor to `settings.php?tab=profile` (aria-label "Open my profile"), keeping the same contents and desktop look (underline removed, inherits ink). Verified in headless Edge: clicking it lands on Settings with the "My profile" tab active.
+- `assets/css/admin.css` (≤860 px): the avatar is 36 px — the same as the bell. A soft ocean ring on hover and an outline on keyboard focus mark it as clickable; desktop keeps its 44 px photo and "Welcome, Name" text.
+- Verified: `verify.ps1` ALL GREEN; APP_VERSION 0.24.5, admin.css `?v=20261207f`; deployed live with `config/db.php` untouched.
+
 ## [v0.24.4] — One-row phone bar in portrait, bell before the profile photo (2026-12-07)
 **Why:** the owner preferred the landscape bar in portrait too, with the bell and profile photo swapped (photo on the far right).
 
