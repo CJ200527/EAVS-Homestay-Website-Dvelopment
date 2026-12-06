@@ -22,6 +22,16 @@ if(!$b){
 }
 $nn=nights_between($b['check_in'],$b['check_out']);
 $verified = money_is_verified($b);
+// Desk receipts (walk-in) get admin labels; guest bookings stay guest-first even
+// when the same browser also has an admin session — the booking's own origin decides.
+$deskBooking = false;
+$evSt = $conn->prepare("SELECT actor FROM booking_events WHERE booking_id=? AND kind='created' ORDER BY id LIMIT 1");
+$evSt->bind_param('i', $id); $evSt->execute();
+$evRow = $evSt->get_result()->fetch_assoc(); $evSt->close();
+$deskBooking = $evRow && trim((string)($evRow['actor'] ?? '')) === 'staff';
+$isAdmin = isset($_SESSION['admin']) && $deskBooking;
+$backHref = $isAdmin ? 'admin/bookings.php' : 'index.php';
+$backLabel = $isAdmin ? 'Back to bookings' : 'Back to Home';
 $payLabel = $verified ? $b['payment_status'] : 'Awaiting verification';
 $statusLabel = $b['booking_status'].' · '.$payLabel;
 ?>
@@ -33,8 +43,8 @@ $statusLabel = $b['booking_status'].' · '.$payLabel;
 <?php if(!empty($b['email'])): ?><p class="text-muted small">Receipt email: <b><?php echo esc($b['email']); ?></b><?php echo $mailState==='sent' ? ' — a copy was sent just now.' : ($mailState==='failed' ? ' — we could not send it automatically; please keep this page as your copy.' : ''); ?></p><?php endif; ?>
 <p><?php echo status_badge($b['payment_status']); ?> <?php echo status_badge($b['booking_status']); ?></p>
 <button class="btn btn-ocean btn-pill" data-bs-toggle="modal" data-bs-target="#receiptModal">Show receipt</button>
-<a href="index.php" class="btn btn-outline-ink btn-pill ms-2">Back to Home</a>
-<a href="booking.php" class="btn btn-warning btn-pill ms-2">Book another stay</a>
+<a href="<?php echo $backHref; ?>" class="btn btn-outline-ink btn-pill ms-2"><?php echo $backLabel; ?></a>
+<?php if(!$isAdmin): ?><a href="booking.php" class="btn btn-warning btn-pill ms-2">Book another stay</a><?php endif; ?>
 </div></div>
 </div>
 <!-- Receipt modal -->
@@ -84,7 +94,7 @@ $statusLabel = $b['booking_status'].' · '.$payLabel;
 <div class="modal-footer rcpt-actions">
   <button type="button" id="chimeRetry" class="btn btn-pill btn-outline-secondary btn-sm me-auto" hidden>Tap to play your confirmation sound</button>
   <button id="saveReceipt" class="btn btn-pill btn-receipt-save">Save PNG</button>
-  <a href="index.php" class="btn btn-pill btn-receipt-confirm">Confirm</a>
+  <a href="<?php echo $backHref; ?>" class="btn btn-pill btn-receipt-confirm"><?php echo $isAdmin ? 'Done' : 'Confirm'; ?></a>
   <button class="btn btn-pill btn-receipt-close" data-bs-dismiss="modal">Close</button>
 </div>
 </div></div></div>
@@ -96,13 +106,16 @@ document.addEventListener('DOMContentLoaded',()=>{
   const modalEl=document.getElementById('receiptModal');
   const retry=document.getElementById('chimeRetry');
   let played=false;
-  function play(){ if(played)return; played=true; if(window.EAVChime)window.EAVChime(); if(retry)retry.hidden=true; }
+  function play(){
+    if(played||!window.EAVChime){ if(!window.EAVChime&&retry)retry.hidden=false; return; }
+    played=true; if(retry)retry.hidden=true;
+    // chime.js calls back when audio stays blocked, so the tap can try again.
+    window.EAVChime(()=>{ played=false; if(retry)retry.hidden=false; });
+  }
   modalEl.addEventListener('shown.bs.modal',()=>{
-    if(!window.EAVChime){ if(retry)retry.hidden=false; return; }
     document.addEventListener('pointerdown',play);
     if(retry)retry.addEventListener('click',play);
-    played=true;
-    window.EAVChime(()=>{ played=false; if(retry)retry.hidden=false; });
+    play();
   });
   new bootstrap.Modal(modalEl).show();
 });

@@ -14,8 +14,8 @@ if (!$account || (int)$account['active'] !== 1 || (int)$account['pending'] !== 0
     header('Location: login.php?revoked=1'); exit;
 }
 $_SESSION['admin_role'] = $account['role'];
-// Optional idle sign-out (Settings > Alerts & access; 0 = never).
-$idleMin = setting_int('session_idle_minutes', 0);
+// Idle sign-out. Default 10 minutes (v0.23.7); Settings > Alerts & access can change it (0 = never).
+$idleMin = setting_int('session_idle_minutes', 10);
 if ($idleMin > 0) {
     $last = (int)($_SESSION['last_activity'] ?? 0);
     if ($last > 0 && time() - $last > $idleMin * 60) {

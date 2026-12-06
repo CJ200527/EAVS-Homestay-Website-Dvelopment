@@ -1,7 +1,7 @@
 <?php require 'config/db.php'; require 'config/helpers.php';
 $back = isset($_GET['from']) && $_GET['from'] === 'booking' ? 'booking.php' : 'index.php';
 ?>
-<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Terms &amp; Conditions - EAV's Homestay</title>
 <link rel="icon" href="assets/images/logo.jpg">
 <link rel="preload" as="image" href="assets/images/outside/Eavs Homestay Outside View angle 2.jpg" fetchpriority="high">

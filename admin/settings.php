@@ -224,7 +224,7 @@ $bHold = $isPost('booking') ? (int)($_POST['hold_hours'] ?? 0) : policy_hold_hou
 
 $aMax = $isPost('alerts') ? (int)($_POST['login_max_attempts'] ?? 5) : max(3, min(10, setting_int('login_max_attempts', 5)));
 $aLock = $isPost('alerts') ? (int)($_POST['login_lock_seconds'] ?? 30) : max(10, min(600, setting_int('login_lock_seconds', 30)));
-$aIdle = $isPost('alerts') ? (int)($_POST['session_idle_minutes'] ?? 0) : max(0, min(240, setting_int('session_idle_minutes', 0)));
+$aIdle = $isPost('alerts') ? (int)($_POST['session_idle_minutes'] ?? 10) : max(0, min(240, setting_int('session_idle_minutes', 10)));
 $nPay = $isPost('alerts') ? !empty($_POST['notif_payment']) : setting_bool('notif_payment', true);
 $nArr = $isPost('alerts') ? !empty($_POST['notif_arrivals']) : setting_bool('notif_arrivals', true);
 $nDep = $isPost('alerts') ? !empty($_POST['notif_departures']) : setting_bool('notif_departures', true);
@@ -298,9 +298,9 @@ admin_strip('Settings', 'Your account, the homestay and how bookings behave', ''
       <form method="post" class="set-form" autocomplete="off">
         <input type="hidden" name="save" value="password">
         <div class="set-grid set-grid-3">
-          <div><label class="form-label" for="curPw">Current password</label><input id="curPw" type="password" name="current_password" class="form-control" autocomplete="current-password" required></div>
-          <div><label class="form-label" for="newPw">New password</label><input id="newPw" type="password" name="new_password" class="form-control" autocomplete="new-password" required data-pw-meter="setPwMeter"><div class="pw-meter" id="setPwMeter" hidden><span class="pw-bar"><i></i></span><span class="pw-txt"></span></div></div>
-          <div><label class="form-label" for="conPw">Repeat new password</label><input id="conPw" type="password" name="confirm_password" class="form-control" autocomplete="new-password" required></div>
+          <div><label class="form-label" for="curPw">Current password</label><div class="input-group"><input id="curPw" type="password" name="current_password" class="form-control" autocomplete="current-password" required><button class="btn btn-outline-secondary" type="button" data-toggle-pass="curPw" aria-label="Show password"><svg class="nav-ic"><use href="#a-eye"/></svg></button></div></div>
+          <div><label class="form-label" for="newPw">New password</label><div class="input-group"><input id="newPw" type="password" name="new_password" class="form-control" autocomplete="new-password" required data-pw-meter="setPwMeter"><button class="btn btn-outline-secondary" type="button" data-toggle-pass="newPw" aria-label="Show password"><svg class="nav-ic"><use href="#a-eye"/></svg></button></div><div class="pw-meter" id="setPwMeter" hidden><span class="pw-bar"><i></i></span><span class="pw-txt"></span></div></div>
+          <div><label class="form-label" for="conPw">Repeat new password</label><div class="input-group"><input id="conPw" type="password" name="confirm_password" class="form-control" autocomplete="new-password" required><button class="btn btn-outline-secondary" type="button" data-toggle-pass="conPw" aria-label="Show password"><svg class="nav-ic"><use href="#a-eye"/></svg></button></div></div>
         </div>
         <p class="set-help">Min 8 characters with uppercase, lowercase, a number and a special character. Numbers-only or letters-only passwords are rejected.</p>
         <div class="set-actions"><button class="btn btn-ocean btn-pill btn-arrow"><span>Change password</span></button></div>
@@ -401,7 +401,7 @@ admin_strip('Settings', 'Your account, the homestay and how bookings behave', ''
         <div class="set-grid set-grid-3">
           <div><label class="form-label" for="aMax">Failed sign-ins allowed</label><input id="aMax" type="number" name="login_max_attempts" class="form-control" min="3" max="10" value="<?php echo (int)$aMax; ?>"><p class="set-help">Then the login waits.</p></div>
           <div><label class="form-label" for="aLock">Wait after lockout (seconds)</label><input id="aLock" type="number" name="login_lock_seconds" class="form-control" min="10" max="600" value="<?php echo (int)$aLock; ?>"><p class="set-help">30 seconds by default.</p></div>
-          <div><label class="form-label" for="aIdle">Sign out when idle (minutes)</label><input id="aIdle" type="number" name="session_idle_minutes" class="form-control" min="0" max="240" value="<?php echo (int)$aIdle; ?>"><p class="set-help">0 = never sign out automatically.</p></div>
+          <div><label class="form-label" for="aIdle">Sign out when idle (minutes)</label><input id="aIdle" type="number" name="session_idle_minutes" class="form-control" min="0" max="240" value="<?php echo (int)$aIdle; ?>"><p class="set-help">10 minutes by default. 0 = never sign out automatically.</p></div>
         </div>
         <div class="set-note">An idle timeout only starts counting after a page loads; it never interrupts a form you are still typing until you reload or navigate.</div>
         <div class="set-actions"><button class="btn btn-ocean btn-pill btn-arrow"><span>Save alert settings</span></button></div>

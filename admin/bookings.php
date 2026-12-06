@@ -112,7 +112,9 @@ if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['new_booking'])){
       $conn->commit();
       alert_new_booking($conn, $bid, 'walk-in');
       $res=money_record_payment($conn,$bid,$payNow,$pm,null,$proof,'Walk-in payment received and verified.',$actor);
-      flash($res['ok'] ? 'Walk-in booking created and payment verified.' : 'Walk-in booking created, but the payment could not be recorded: '.$res['msg'], $res['ok']?'success':'error');
+      // Open the desk receipt right away — the same folio guests get (v0.23.7).
+      if($res['ok']){ header('Location: ../booking-success.php?id='.$bid); exit; }
+      flash('Walk-in booking created, but the payment could not be recorded: '.$res['msg'],'error');
       header('Location: bookings.php'); exit;
     }
   }
@@ -313,6 +315,7 @@ foreach($chips as $v=>$lbl): $cnt=$v==='all'?$kTot:($v==='verify'?$kVerify:($kMa
 <td>
 <div class="act-row nowrap">
 <button class="btn-act a-view" data-tip="See details and payment history" data-bs-toggle="modal" data-bs-target="#v<?php echo $b['id']; ?>"><svg class="act-icon"><use href="#a-view"/></svg></button>
+<a class="btn-act a-receipt" href="../booking-success.php?id=<?php echo $b['id']; ?>" target="_blank" rel="noopener" data-tip="Open the booking receipt"><svg class="act-icon"><use href="#a-receipt"/></svg></a>
 <?php if($b['booking_status']!=='Declined'): ?>
 <button class="btn-act a-edit" data-tip="Edit dates and guests" data-bs-toggle="modal" data-bs-target="#e<?php echo $b['id']; ?>"><svg class="act-icon"><use href="#a-edit"/></svg></button>
 <?php endif; ?>
@@ -376,7 +379,7 @@ foreach($chips as $v=>$lbl): $cnt=$v==='all'?$kTot:($v==='verify'?$kVerify:($kMa
 <div class="col-md-6"><label class="form-label">Refund reference</label><input name="refund_reference" class="form-control" maxlength="100" placeholder="Required for GCash/Maya/Bank"></div>
 <div class="col-12"><label class="form-label">Note <span class="text-danger">*</span></label><input name="cancel_note" class="form-control" maxlength="200" required placeholder="Why is it being cancelled / refunded?"></div>
 <?php if((float)$b['amount_paid']>0): ?>
-<div class="col-12"><label class="form-label">Admin password <small class="text-muted">(required when a refund is issued)</small></label><input type="password" name="admin_password" class="form-control" autocomplete="current-password" placeholder="Password of the signed-in account"></div>
+<div class="col-12"><label class="form-label">Admin password <small class="text-muted">(required when a refund is issued)</small></label><div class="input-group"><input type="password" name="admin_password" class="form-control" autocomplete="current-password" placeholder="Password of the signed-in account" id="cancelAdminPw"><button class="btn btn-outline-secondary" type="button" data-toggle-pass="cancelAdminPw" aria-label="Show password"><svg class="nav-ic"><use href="#a-eye"/></svg></button></div></div>
 <?php endif; ?>
 </div>
 <div class="small text-muted mt-2">The refund and the cancellation are both written into the booking history. The dates are released immediately.</div>
@@ -409,7 +412,9 @@ foreach($chips as $v=>$lbl): $cnt=$v==='all'?$kTot:($v==='verify'?$kVerify:($kMa
   </div>
 <?php endforeach; ?>
 </div>
-</div></div></div></div>
+</div>
+<div class="modal-footer"><a class="btn btn-ocean btn-sm btn-pill" href="../booking-success.php?id=<?php echo $b['id']; ?>" target="_blank" rel="noopener">Open receipt</a><button class="btn btn-secondary btn-sm" data-bs-dismiss="modal" type="button">Close</button></div>
+</div></div></div>
 
 <?php if($b['booking_status']!=='Declined'): ?>
 <!-- Edit: dates & guests only -->

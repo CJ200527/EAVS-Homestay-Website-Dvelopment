@@ -29,7 +29,6 @@ $minPrice = $rooms ? min(array_map(fn($r)=>(float)$r['price_per_night'], $rooms)
   <div class="rooms-toolbar" data-motion>
     <div class="rooms-filters" role="group" aria-label="Filter rooms">
       <button type="button" class="filter-chip is-active" data-filter="all" aria-pressed="true">All stays</button>
-      <button type="button" class="filter-chip" data-filter="couples" aria-pressed="false">Couples</button>
       <button type="button" class="filter-chip" data-filter="groups" aria-pressed="false">Groups</button>
       <button type="button" class="filter-chip" data-filter="scooter" aria-pressed="false">Free scooter</button>
     </div>
@@ -111,7 +110,6 @@ $minPrice = $rooms ? min(array_map(fn($r)=>(float)$r['price_per_night'], $rooms)
 
   function matches(card) {
     var cap = parseInt(card.dataset.capacity, 10) || 0;
-    if (filter === 'couples') return cap <= 2;
     if (filter === 'groups') return cap >= 3;
     if (filter === 'scooter') return card.dataset.perk === 'scooter';
     return true;

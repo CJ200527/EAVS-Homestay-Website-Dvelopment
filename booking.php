@@ -295,6 +295,7 @@ $sumTermsOk = $pref['agree']==='1';
           </span>
           <span class="proof-name" id="proofName"></span>
           <img class="proof-preview" id="proofPreview" alt="Payment proof preview" hidden>
+          <button type="button" class="proof-remove" id="proofRemove" aria-label="Remove the attached proof" title="Remove the attached proof" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
         </label>
       </div>
 
@@ -453,8 +454,9 @@ function syncProof(){
 }
 let proofUrl = '';
 function showProof(file){
-  const preview = byId('proofPreview'), name = byId('proofName'), drop = byId('proofDrop');
+  const preview = byId('proofPreview'), name = byId('proofName'), drop = byId('proofDrop'), rm = byId('proofRemove');
   if(proofUrl){ URL.revokeObjectURL(proofUrl); proofUrl = ''; }
+  if(rm) rm.hidden = !file;
   if(!file){ preview.hidden = true; preview.removeAttribute('src'); name.textContent = ''; drop.classList.remove('has-file'); return; }
   name.textContent = file.name + ' · ' + (file.size / 1048576).toFixed(1) + ' MB';
   if(file.type && file.type.indexOf('image/') === 0){
@@ -540,6 +542,13 @@ document.querySelectorAll('.step-btn').forEach(btn => {
 });
 document.querySelectorAll('input[name="payment_method"]').forEach(el => el.addEventListener('change', () => { syncProof(); paintSummary(); }));
 byId('proofInput').addEventListener('change', function(){ showProof(this.files[0]); });
+byId('proofRemove').addEventListener('click', function(e){
+  e.preventDefault(); e.stopPropagation();
+  byId('proofInput').value = '';
+  showProof(null);
+  syncProof();
+  byId('proofInput').focus();
+});
 const proofDrop = byId('proofDrop');
 ['dragenter','dragover'].forEach(ev => proofDrop.addEventListener(ev, e => { e.preventDefault(); proofDrop.classList.add('is-drag'); }));
 ['dragleave','drop'].forEach(ev => proofDrop.addEventListener(ev, e => { e.preventDefault(); proofDrop.classList.remove('is-drag'); }));

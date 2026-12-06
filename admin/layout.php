@@ -70,11 +70,11 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
     ];
   }
 ?>
-<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title><?php echo htmlspecialchars($title); ?> - EAV's Admin</title>
 <link rel="icon" href="../assets/images/logo.jpg">
 <link href="../assets/vendor/bootstrap.min.css?v=20251017" rel="stylesheet">
-<link href="../assets/css/admin.css?v=20261206j" rel="stylesheet">
+<link href="../assets/css/admin.css?v=20261207a" rel="stylesheet">
 <link href="../assets/css/reports.css?v=20261121" rel="stylesheet">
 </head><body<?php $bc=trim(($navi?'navi':($glass?'glass-dash':'')).($theme?' theme-'.$theme:'').($reduce_motion?' reduce-motion':'')); echo $bc?' class="'.$bc.'"':''; ?>>
 <?php if($glass && !$navi): ?><div class="glass-bg"></div><?php endif; ?>
@@ -95,6 +95,7 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
 <symbol id="i-plus" viewBox="0 0 24 24"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
 <symbol id="i-search" viewBox="0 0 24 24"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></symbol>
 <symbol id="a-view" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+<symbol id="a-receipt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12a1 1 0 0 1 1 1v19l-3.5-2-3.5 2-3.5-2L5 22V3a1 1 0 0 1 1-1z"/><path d="M9 7h6M9 11h6M9 15h4"/></symbol>
 <symbol id="a-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
 <symbol id="a-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22h-9.65a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88z"/></symbol>
 <symbol id="a-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 14V2"/><path d="M9 18.22 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2h9.65a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.78z"/></symbol>
@@ -182,8 +183,8 @@ $GLOBALS['strip_notif_n']=$notif_n; $GLOBALS['strip_notif_items']=$notif_items;
 function admin_shell_close() { ?>
 </div></div>
 <script src="../assets/vendor/bootstrap.bundle.min.js?v=20251017"></script>
-<script src="../assets/js/admin.js?v=20261206j"></script>
-<script src="../assets/js/chime.js?v=20261206j"></script>
+<script src="../assets/js/admin.js?v=20261207a"></script>
+<script src="../assets/js/chime.js?v=20261206m"></script>
 <!-- Two-step guard: form[data-guard="1|2"] -> confirm -> (own password) -> submit. JS in admin.js. -->
 <div class="modal fade" id="guard1" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
 <div class="modal-header"><h5 class="modal-title serif" id="guard1Title">Please confirm</h5><button class="btn-close" data-bs-dismiss="modal" type="button"></button></div>
@@ -239,19 +240,17 @@ document.addEventListener('DOMContentLoaded', function () {
   var retry = document.getElementById('briefSound');
   var played = false;
   function play() {
-    if (played) return;
+    if (played || !window.EAVChime) { if (!window.EAVChime && retry) retry.hidden = false; return; }
     played = true;
-    if (window.EAVChime) window.EAVChime();
     if (retry) retry.hidden = true;
+    // chime.js calls back when the browser keeps audio blocked; allow the tap again.
+    window.EAVChime(function () { played = false; if (retry) retry.hidden = false; });
   }
-  // Phones block autoplay until the screen is touched: the first tap anywhere plays it.
+  // Phones block autoplay until the screen is touched: try now, and the first tap anywhere retries.
   <?php if(!empty($GLOBALS['eavBriefChime']) && !empty($GLOBALS['eavChimeOn'])): ?>
   document.addEventListener('pointerdown', play);
   if (retry) retry.addEventListener('click', play);
-  if (window.EAVChime) {
-    played = true;
-    window.EAVChime(function () { played = false; if (retry) retry.hidden = false; });
-  } else if (retry) retry.hidden = false;
+  play();
   <?php endif; ?>
 });
 </script>

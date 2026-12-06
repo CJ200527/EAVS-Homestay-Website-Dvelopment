@@ -84,3 +84,15 @@ document.addEventListener('submit',function(e){
   var b=f.querySelector('button'); if(!b)return;
   b.disabled=true; var s=b.querySelector('span'); if(s)s.textContent='Signing you in…';
 },true);
+
+// Phones (v0.24.0): lock pinch/double-tap zoom — a zoomed page breaks the booking
+// form and the guest layout. The viewport meta covers Chrome/Android; Safari
+// ignores user-scalable=no, so these guards cover it.
+(function () {
+  var stop = function (e) { e.preventDefault(); };
+  document.addEventListener('gesturestart', stop, { passive: false });
+  document.addEventListener('gesturechange', stop, { passive: false });
+  document.addEventListener('touchmove', function (e) {
+    if (e.touches && e.touches.length > 1) e.preventDefault();
+  }, { passive: false });
+})();

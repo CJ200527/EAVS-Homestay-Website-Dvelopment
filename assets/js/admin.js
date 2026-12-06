@@ -173,9 +173,22 @@ document.addEventListener('DOMContentLoaded', function () {
   } catch (e) {}
   setTimeout(function () {
     sk.style.transition = 'opacity .4s ease'; sk.style.opacity = '0';
-    setTimeout(function () { sk.style.display = 'none'; }, 400);
+    setTimeout(function () { if (sk.parentNode) sk.parentNode.removeChild(sk); }, 400);
   }, 1100);
 });
+// Entrance failsafe: the cascade/rise animations are decoration. If the browser
+// never runs them (frozen rendering, battery saver, DevTools), the classes that
+// carry the delayed animation are stripped so no block can stay invisible.
+setTimeout(function () {
+  var stuck = document.querySelectorAll('.cascade-unveil, .rise-in');
+  for (var i = 0; i < stuck.length; i++) {
+    stuck[i].classList.remove('cascade-unveil');
+    stuck[i].classList.remove('rise-in');
+    stuck[i].style.animationDelay = '';
+  }
+  var sk = document.getElementById('skeleton-overlay');
+  if (sk && sk.parentNode) sk.parentNode.removeChild(sk);
+}, 3000);
 
 // ---- Instant hover helper (v0.15.2) ----------------------------------------
 // Native title tooltips wait about a second and render tiny. Convert them to
@@ -295,6 +308,8 @@ document.addEventListener('DOMContentLoaded', function () {
     var show = inp.type === 'password';
     inp.type = show ? 'text' : 'password';
     b.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    var ic = b.querySelector('use');
+    if (ic) ic.setAttribute('href', show ? '#a-hide' : '#a-eye');
   });
   // Pages reached with ?edit=… open their edit modal once, then clean the URL.
   document.addEventListener('DOMContentLoaded', function () {
@@ -494,4 +509,16 @@ document.addEventListener('DOMContentLoaded', function () {
       try { sessionStorage.setItem(key, String(Math.round(window.pageYOffset))); } catch (e) {}
     }, 150);
   }, { passive: true });
+})();
+
+// Phones (v0.24.0): lock pinch/double-tap zoom — a zoomed admin shell (drawer,
+// filters, tables) is unusable. The viewport meta covers Chrome/Android; Safari
+// ignores user-scalable=no, so these guards cover it.
+(function () {
+  var stop = function (e) { e.preventDefault(); };
+  document.addEventListener('gesturestart', stop, { passive: false });
+  document.addEventListener('gesturechange', stop, { passive: false });
+  document.addEventListener('touchmove', function (e) {
+    if (e.touches && e.touches.length > 1) e.preventDefault();
+  }, { passive: false });
 })();

@@ -3,13 +3,13 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>EAV's Homestay - Camiguin</title>
 <link rel="icon" href="assets/images/logo.jpg">
 <?php if(!empty($preloadImage)): ?><link rel="preload" as="image" href="<?php echo htmlspecialchars($preloadImage,ENT_QUOTES,'UTF-8'); ?>" fetchpriority="high"><?php endif; ?>
 <link href="assets/vendor/bootstrap.min.css?v=20251017" rel="stylesheet">
 <!-- Offline mode: local Bootstrap. CDN fallback (needs internet): https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css -->
-<link href="assets/css/style.css?v=20261206k" rel="stylesheet">
+<link href="assets/css/style.css?v=20261207a" rel="stylesheet">
 </head>
 <body>
 <nav class="navbar navbar-expand-lg sticky-top eav-nav">
