@@ -90,6 +90,9 @@ document.addEventListener('submit',function(e){
 // ignores user-scalable=no, so these guards cover it.
 (function () {
   var stop = function (e) { e.preventDefault(); };
+  document.addEventListener('touchstart', function (e) {
+    if (e.touches && e.touches.length > 1) e.preventDefault();
+  }, { passive: false });
   document.addEventListener('gesturestart', stop, { passive: false });
   document.addEventListener('gesturechange', stop, { passive: false });
   document.addEventListener('touchmove', function (e) {

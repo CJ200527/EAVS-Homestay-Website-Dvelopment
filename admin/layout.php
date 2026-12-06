@@ -74,7 +74,7 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
 <title><?php echo htmlspecialchars($title); ?> - EAV's Admin</title>
 <link rel="icon" href="../assets/images/logo.jpg">
 <link href="../assets/vendor/bootstrap.min.css?v=20251017" rel="stylesheet">
-<link href="../assets/css/admin.css?v=20261207a" rel="stylesheet">
+<link href="../assets/css/admin.css?v=20261207c" rel="stylesheet">
 <link href="../assets/css/reports.css?v=20261121" rel="stylesheet">
 </head><body<?php $bc=trim(($navi?'navi':($glass?'glass-dash':'')).($theme?' theme-'.$theme:'').($reduce_motion?' reduce-motion':'')); echo $bc?' class="'.$bc.'"':''; ?>>
 <?php if($glass && !$navi): ?><div class="glass-bg"></div><?php endif; ?>
@@ -183,7 +183,7 @@ $GLOBALS['strip_notif_n']=$notif_n; $GLOBALS['strip_notif_items']=$notif_items;
 function admin_shell_close() { ?>
 </div></div>
 <script src="../assets/vendor/bootstrap.bundle.min.js?v=20251017"></script>
-<script src="../assets/js/admin.js?v=20261207a"></script>
+<script src="../assets/js/admin.js?v=20261207b"></script>
 <script src="../assets/js/chime.js?v=20261206m"></script>
 <!-- Two-step guard: form[data-guard="1|2"] -> confirm -> (own password) -> submit. JS in admin.js. -->
 <div class="modal fade" id="guard1" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">

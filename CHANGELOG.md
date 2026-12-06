@@ -1,5 +1,20 @@
 # Changelog — EAV's Homestay
 
+## [v0.24.2] — Admin dashboard panned sideways on phones: glance rows overflowed (2026-12-07)
+**Why:** after the zoom lock, the owner's phone could still be swiped left/right on the live dashboard with "Today at a glance" rows running past their card. Reproduced headless at 390 px with real-length guest names: the phone grid rule was `grid-template-columns:1fr`, whose min size is the content width, so the no-wrap names widened the track — `.today-item` measured 403 px and the document 437 px on a 390 px screen, making the whole page horizontally scrollable.
+
+- `assets/css/admin.css`: the ≤767.98 px rule is now `grid-template-columns:minmax(0,1fr)` plus `.today-item{min-width:0}` — names ellipsize as designed (verified: scrollWidth back to 390, zero overflowing elements, arrows visible).
+- Backstop: `@media(max-width:767.98px){body.theme-paper{overflow-x:clip}}` — no admin page can be panned sideways again, while `overflow:clip` (unlike `hidden`) adds no scroll container, so the sticky strip, drawer, sheets and modals keep working.
+- Verified: `verify.ps1` ALL GREEN; live CSS serves both rules; `APP_VERSION` 0.24.2, admin assets `?v=20261207c`; `config/db.php` md5 unchanged.
+
+## [v0.24.1] — Stronger phone zoom lock: pan-x pan-y + touchstart guard (2026-12-07)
+**Why:** the live admin was still pinch-zoomable on the owner's phone after v0.24.0. `touch-action:manipulation` is shorthand for "pan + **pinch-zoom**", so the browser was explicitly told pinch is allowed and could claim the gesture before the `touchmove` preventDefault ran. Also, a tab opened before the deploy keeps the old document — a fresh load is required.
+
+- `assets/css/style.css` + `admin.css`: `html{touch-action:manipulation}` → `html{touch-action:pan-x pan-y}` (scrolling and horizontal table pan stay, pinch-zoom is refused at the compositor level).
+- `assets/js/main.js`, `admin.js`, `admin/login.php`: two-finger `touchstart` now also calls `preventDefault` (Chrome can mark pinch `touchmove`s non-cancelable once the gesture is claimed; canceling the second touch at start stops it). `gesturestart` guards stay for Safari.
+- Verified: `verify.ps1` ALL GREEN; live serves `touch-action:pan-x pan-y`, `?v=20261207b`, `APP_VERSION` 0.24.1; `config/db.php` md5 unchanged.
+- Note: if the device has Chrome **Settings → Accessibility → Force enable zoom** (or system Magnification) on, the browser overrides every page lock; that is a device setting, not a site bug.
+
 ## [v0.24.0] — Proof removal, password eyes, phone zoom lock, no Couples filter (2026-12-07)
 **Why (owner, with three phone screenshots):** after attaching a payment proof there was no way to remove it; the live Settings password form had no reveal eyes; a zoomed-in phone could not be zoomed back out and the admin drawer/table broke; and the Couples filter made no sense for a 10-guest unit.
 

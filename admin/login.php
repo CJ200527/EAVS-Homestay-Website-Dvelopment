@@ -67,7 +67,7 @@ if($lockRemaining>0){
 <title>Admin Login - EAV's Homestay</title>
 <link rel="icon" href="../assets/images/logo.jpg">
 <link href="../assets/vendor/bootstrap.min.css?v=20251008" rel="stylesheet">
-<link href="../assets/css/style.css?v=20261207a" rel="stylesheet">
+<link href="../assets/css/style.css?v=20261207b" rel="stylesheet">
 <style>
 .login-bg{position:fixed;inset:0;background:url('../assets/images/outside/Eavs Homestay Outside View angle 1.jpg') center/cover;filter:blur(6px) brightness(.75);transform:scale(1.05);}
 .login-overlay{position:fixed;inset:0;background:linear-gradient(120deg,rgba(6,38,62,.75),rgba(10,74,122,.45));}
@@ -134,6 +134,7 @@ var tick=function(){left--;if(left<=0){clearInterval(iv);t.closest('.toast-messa
 var iv=setInterval(tick,1000);}
 // Lock pinch/double-tap zoom on phones (v0.24.0); Safari ignores user-scalable=no.
 var stopZoom=function(e){e.preventDefault();};
+document.addEventListener('touchstart',function(e){if(e.touches&&e.touches.length>1)e.preventDefault();},{passive:false});
 document.addEventListener('gesturestart',stopZoom,{passive:false});
 document.addEventListener('gesturechange',stopZoom,{passive:false});
 document.addEventListener('touchmove',function(e){if(e.touches&&e.touches.length>1)e.preventDefault();},{passive:false});

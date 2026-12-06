@@ -2,6 +2,12 @@
 
 > Token-saving file. Read this + README.md + AGENTS.md first. Do not re-scan images unless design changes.
 
+## Status (v0.24.2 current, handoff 2026-12-07)
+- **v0.24.2 dashboard side-pan:** zoom lock works, but the live dashboard could be panned horizontally because the phone rule `.today-grid{grid-template-columns:1fr}` used a content-sized minimum; long guest names widened the table beyond the card (390 px screen → 437 px document, reproduced headless with injected names). Fixed to `minmax(0,1fr)` + `.today-item{min-width:0}` (names ellipsize), plus a `body.theme-paper{overflow-x:clip}` backstop ≤767.98 px. Verified: scrollWidth 390, 0 overflowing nodes, ALL GREEN; deployed (admin.css/layout/helpers, `?v=20261207c`, APP_VERSION 0.24.2, `config/db.php` untouched).
+
+## Status (v0.24.1 current, handoff 2026-12-07)
+- **v0.24.1 zoom lock hardening:** the owner's phone could still pinch the live admin. Root cause: `touch-action:manipulation` means pan **+ pinch-zoom**, so pinch was allowed at the compositor level; and a pre-deploy tab keeps the old document until reloaded. Fix: `html{touch-action:pan-x pan-y}` in both stylesheets, two-finger `touchstart` preventDefault added next to the existing `touchmove`/`gesturestart` guards (main.js, admin.js, login). APP_VERSION 0.24.1, assets `?v=20261207b`; `verify.ps1` ALL GREEN; deployed by scp (md5 parity, `config/db.php` untouched). If zoom persists only on one device, check Chrome Settings → Accessibility → Force enable zoom / system magnification — that overrides any page.
+
 ## Status (v0.24.0 current, handoff 2026-12-07)
 - **v0.24.0 Owner batch (from 3 phone screenshots):** (1) guest proof dropzone gets a delete X once a file is attached — clears input, revokes preview, restores hint (`booking.php`, `style.css`); (2) Couples chip + filter branch removed from `rooms.php`; (3) password eyes on all three Settings password fields, Create account and the refund admin password, reusing the guard modal's `[data-toggle-pass]` handler (now also swaps `#a-eye`/`#a-hide`); (4) phones are zoom-locked — `maximum-scale=1, user-scalable=no` on header/layout/login/terms viewports, `html{touch-action:manipulation}`, and `gesturestart`/two-finger `touchmove` guards in `main.js`/`admin.js`/login for Safari. APP_VERSION 0.24.0, assets `?v=20261207a`; `verify.ps1` ALL GREEN; all four flows exercised in the in-app browser (upload→remove, 3 chips, eye both directions, meta/touch-action on guest+admin). Owner said the Edge-vs-Incognito live blank page is cache — do NOT investigate.
 
