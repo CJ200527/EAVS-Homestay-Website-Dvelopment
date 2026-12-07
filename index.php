@@ -49,11 +49,11 @@ foreach ($siteRooms as $sr) $roomMedia[(int)$sr['id']] = room_media_groups($conn
     <div id="room-galleries">
       <?php foreach($siteRooms as $sr): $rid=(int)$sr['id']; ?>
       <article class="room-gallery" data-room-gallery="<?php echo $rid; ?>">
-        <header class="room-gallery__head"><div><span class="kicker">Inside your stay</span><h3 class="serif"><?php echo esc($sr['room_name']); ?></h3></div><a class="btn btn-outline-ink btn-pill btn-sm" href="room-details.php?id=<?php echo $rid; ?>">Room details</a></header>
+        <header class="room-gallery__head" data-motion><div><span class="kicker">Inside your stay</span><h3 class="serif"><?php echo esc($sr['room_name']); ?></h3></div><a class="btn btn-outline-ink btn-pill btn-sm" href="room-details.php?id=<?php echo $rid; ?>">Room details</a></header>
         <?php foreach($roomMedia[$rid] as $area=>$photos): ?>
-        <section class="room-gallery__area"><h4 class="serif"><?php echo esc(room_area_label($area)); ?></h4>
-          <?php if($photos): ?><div class="room-gallery__photos">
-          <?php foreach($photos as $photo): ?><a href="<?php echo esc($photo['path']); ?>" data-photo data-gallery="room-<?php echo $rid; ?>" data-caption="<?php echo esc($sr['room_name']); ?>" data-sub="<?php echo esc(room_area_label($area)); ?>"><img src="<?php echo esc($photo['path']); ?>" alt="<?php echo esc($sr['room_name'].' — '.room_area_label($area)); ?>" loading="lazy" decoding="async"></a><?php endforeach; ?>
+        <section class="room-gallery__area"><h4 class="serif" data-motion><?php echo esc(room_area_label($area)); ?></h4>
+          <?php if($photos): ?><div class="room-gallery__photos" data-motion-stagger>
+          <?php foreach($photos as $photo): ?><a data-motion href="<?php echo esc($photo['path']); ?>" data-photo data-gallery="room-<?php echo $rid; ?>" data-caption="<?php echo esc($sr['room_name']); ?>" data-sub="<?php echo esc(room_area_label($area)); ?>"><img src="<?php echo esc($photo['path']); ?>" alt="<?php echo esc($sr['room_name'].' — '.room_area_label($area)); ?>" loading="lazy" decoding="async"></a><?php endforeach; ?>
           </div><?php else: ?><p class="room-gallery__empty">No photos added for this area yet.</p><?php endif; ?>
         </section>
         <?php endforeach; ?>
@@ -72,12 +72,12 @@ foreach ($siteRooms as $sr) $roomMedia[(int)$sr['id']] = room_media_groups($conn
 <!-- AMENITIES -->
 <section id="amenities" class="section section-gray" data-offers>
   <div class="container">
-    <div class="section-head section-head--split"><div><span class="kicker">What's included</span><h2 class="serif">What We Offer</h2><p class="section-lead">Your room. Its comforts. Every detail in view.</p></div>
+    <div class="section-head section-head--split" data-motion><div><span class="kicker">What's included</span><h2 class="serif">What We Offer</h2><p class="section-lead">Your room. Its comforts. Every detail in view.</p></div>
       <div class="offer-controls" data-offer-controls hidden><button type="button" data-room-step="-1" aria-label="Previous room">←</button><span data-room-count></span><button type="button" data-room-step="1" aria-label="Next room">→</button><button type="button" data-offer-play>Pause slideshow</button></div>
     </div>
     <div class="offer-indicators" data-offer-indicators hidden><?php foreach($siteRooms as $i=>$sr): ?><button type="button" data-room-index="<?php echo $i; ?>"><?php echo esc($sr['room_name']); ?></button><?php endforeach; ?></div>
     <?php foreach($siteRooms as $sr): $rid=(int)$sr['id']; $photos=array_merge(...array_values($roomMedia[$rid])); $amen=room_amenity_entries($sr); $perk=trim((string)($sr['perk_note']??'')); ?>
-    <article class="offer-slide" data-offer-slide data-room-id="<?php echo $rid; ?>" aria-label="<?php echo esc($sr['room_name']); ?>">
+    <article class="offer-slide" data-motion data-offer-slide data-room-id="<?php echo $rid; ?>" aria-label="<?php echo esc($sr['room_name']); ?>">
       <div class="offer-media">
         <div class="offer-photo-list">
         <?php foreach($photos as $photo): ?><a class="offer-photo" data-offer-photo href="<?php echo esc($photo['path']); ?>" data-photo data-gallery="room-<?php echo $rid; ?>" data-caption="<?php echo esc($sr['room_name']); ?>" data-sub="<?php echo esc(room_area_label($photo['area'])); ?>"><img src="<?php echo esc($photo['path']); ?>" alt="<?php echo esc($sr['room_name'].' — '.room_area_label($photo['area'])); ?>" loading="lazy" decoding="async"><span><?php echo esc(room_area_label($photo['area'])); ?> · Enlarge photo</span></a><?php endforeach; ?>

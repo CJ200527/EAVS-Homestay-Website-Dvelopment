@@ -5,6 +5,18 @@ Implemented and deployed as v0.24.8 on 2026-12-07 after the owner's explicit dep
 
 Release verification: 25 runtime files passed remote lint/SHA-256 parity; 11 live HTTP page/asset checks passed with key20261207j. Live browser exercised pause/manual room/photo controls and the matching photo lightbox, with no page overflow. Existing hidden-curtain background-image 404 remains. No deployment database writes or media replacement; live config/db.php checksum unchanged. Production keeps supported legacy amenity strings until normal room edits save explicit JSON. Private rollback archive: /home/eavshomestay/eavs-v0248.RLcgHU/previous-v0246.tar.gz. Authenticated live editing and actual email delivery remain unverified.
 
+## Compact scooter revision — v0.24.10 (2026-12-07, deployed)
+
+Owner requested original compact banner/badge sizing, no downward detour, and slower travel in front of the text, then explicitly approved deployment/commit/push. Source/XAMPP/Alwaysdata now0.24.10. Seven runtime files passed remote lint/SHA-256 checks; eight live HTTP page/asset checks passed, with public CSS/JS hashes matching source. Live browser confirmed compact padding and a4.04sec horizontal linear ride with no overflow; only the pre-existing hidden-curtain image404 appeared. Live database configuration checksum unchanged; no database writes or uploaded-media replacement. Private rollback: /home/eavshomestay/eavs-v02410.wGIYHy/previous-v0249.tar.gz. Git checkpoint targets feature/room-media-editor, not main. Test29 added; the old lower-lane requirement in28 is superseded.
+
+Verification: updated tests failed against the old motion, then all18 Node regressions and full verify.ps1 passed; scoped review found no substantive issues. Local430px browser exercised Home/Rooms/details hover: original padding,4–4.04sec measured rides, no overflow, and zero relative vertical motion on measured Rooms perk/details banners with12px right endpoints. Compact text-line appearance inspected in screenshots. Physical touch, desktop/narrow-phone and reduced-motion UI remain unverified; automated touch/resize/reduced-motion cases pass. Owner acceptance of the new revision remains pending.
+
+## Motion follow-up — v0.24.9 (2026-12-07)
+
+Owner-approved scroll reveals and full-width rightward scooter rides are deployed. Eight runtime files passed remote lint/hash checks; eight live page/asset HTTP checks passed and served CSS/JS hashes match source. Database configuration/media unchanged; private rollback: /home/eavshomestay/eavs-v0249.PVaYZm/previous-v0248.tar.gz. No new commit/push. Motion tests27–28 extend the pending owner checklist to1–28.
+
+Local browser at430px verified gallery reveals after nearly three minutes, landing banner/badge rides reaching12px from the right edge in a lower lane, and Offers pause/manual room transitions. Live Rooms badge/perk and room-details banner rides also reached12px from the right edge and3px from the bottom, with no horizontal page overflow. Desktop/narrow-phone, physical touch, reduced-motion/JS-off UI and full lower-section scroll coverage remain unverified; reduced-motion/touch/resize behavior has automated regression coverage. Existing hidden-curtain background404 remains.
+
 ## Implementation progress
 
 - Baseline: full verification passed; existing uncommitted work backed up under tools/.qa. Owner booking24 preserved.
@@ -121,7 +133,7 @@ Keep the selected room's text, perks, photo and lightbox target synchronized. Pa
 
 - Show every saved amenity on both landing Explore Rooms and the Rooms listing. Remove +N more truncation; chips wrap normally.
 - Small ocean/wood hover emphasis and restrained lift on amenity chips, without suggesting they perform an action when they do not.
-- Scooter icon performs a short leftward travel animation on the guest perk badge/strip hover, within a reserved icon area so text does not shift. No endless motion; respect reduced-motion and do not depend on hover for information.
+- Owner amendment (v0.24.10, 2026-12-07; deployed after approval): restore compact guest badges/banners and run the scooter right across the full width on its original line, in front of stationary text. This supersedes v0.24.9's lower lane and extra padding. Use steady linear motion, 4–9 seconds per ride depending on width, with a brief fade/reset. Cover landing, Rooms and room-detail instances; hover/touch/linked-badge focus starts one finite ride; reduced motion prevents/cancels it.
 - Keep one remaining room card left-aligned rather than centered, and avoid a misleading blank placeholder for a hidden room.
 
 ## Delivery order and technical scope
@@ -167,9 +179,15 @@ New v0.24.8 acceptance checks:
 21. Saved photo/amenity edits reflect on the landing page; hidden-room photos never appear in another room's gallery.
 22. Essentials sits below galleries and makes no unsupported all-room claims.
 23. Room rotation at 10 seconds; own-photo slideshow; next/previous/pause; progress resumes so all photos can be viewed; correct lightbox.
-24. All amenity chips visible; hover styles and leftward scooter animation without layout movement.
+24. All amenity chips visible; hover styles and full-width rightward scooter animation without text/layout movement (owner's v0.24.9 amendment).
 25. Edge states: no active rooms, one room, more than two rooms, no gallery/amenities, long labels, twenty photos across five full areas, reduced motion, JS off, hidden tab and narrow screens.
 26. Re-run existing booking/payment/email/auth regressions; source/mirror parity, PHP lint, rendered-output leak scan, HTTP routes and Apache error delta through tools/verify.ps1 after each implementation block.
+
+New v0.24.9 acceptance checks (implementation/deployment approved; acceptance pending):
+
+27. Wait longer than eight seconds before scrolling: gallery headings/photos, Offers, KPIs, room cards, booking and contact reveal on arrival without missing content; offer room/photo changes animate while pause/manual/lightbox behavior still works. With reduced motion or JavaScript off, content remains visible.
+28. Hover scooter banners and badges on Home, Rooms and room details: the scooter reaches the far right and resets without clipping or shifting layout. Repeat after resizing; test phone taps and linked-badge keyboard focus; reduced motion prevents/cancels rides. The original lower-lane requirement is superseded by check29.
+29. v0.24.10 (local and live): confirm banners/badges are compact again, with no empty lower lane. Hover each Home, Rooms and room-details scooter: it stays on its original text line, visibly travels in front of the words at a steady slower pace (4–9 seconds total), then fades/resets. Text and container height must not move; repeat hover must work without stacking rides. Check phone taps, linked-badge keyboard focus and reduced motion. Deployment was subsequently explicitly approved and completed; broader owner acceptance remains pending.
 
 Use disposable agent-created local fixtures for state-changing checks and remove only those fixtures afterward. Preserve owner records, original assets and live configuration. Record automated checks separately from owner's acceptance and real inbox testing.
 

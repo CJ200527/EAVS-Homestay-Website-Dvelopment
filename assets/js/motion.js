@@ -1,6 +1,3 @@
-// Guest-page motion: once-only fade-up for below-the-fold blocks.
-// Content is never hidden unless the browser can observe it, so JS-off and
-// reduced-motion visitors always see the full page immediately.
 (function () {
   if (window.__eavMotion) return;
   window.__eavMotion = true;
@@ -23,8 +20,8 @@
   var viewport = window.innerHeight || document.documentElement.clientHeight;
   var pending = [];
   items.forEach(function (el) {
-    if (el.getBoundingClientRect().top < viewport * 0.92) return; // already on screen
-    el.classList.add('motion-pending');
+    var rect = el.getBoundingClientRect();
+    if (el.getClientRects().length && rect.top < viewport * 0.92 && rect.bottom > 0) return;
     pending.push(el);
   });
   if (!pending.length) return;
@@ -38,12 +35,39 @@
   }, { threshold: 0.12, rootMargin: '0px 0px -8% 0px' });
 
   pending.forEach(function (el) { observer.observe(el); });
+})();
 
-  window.setTimeout(function () {
-    pending.forEach(function (el) {
-      if (!el.classList.contains('motion-in')) el.classList.add('motion-in');
-    });
-  }, 8000);
+(function () {
+  var reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var running = new Set();
+  document.querySelectorAll('.scooter-perk').forEach(function (perk) {
+    var icon = perk.querySelector('.amenity-icon');
+    if (!icon || !icon.animate) return;
+    perk.classList.add('scooter-ready');
+    var animation;
+    function ride() {
+      if (reduced.matches || animation) return;
+      var box = perk.getBoundingClientRect(), bike = icon.getBoundingClientRect();
+      var distance = Math.max(0, box.right - bike.right - 12);
+      var finish = 'translate(' + distance + 'px, 0)';
+      animation = icon.animate([
+        { transform: 'translate(0, 0)', opacity: 1, offset: 0 },
+        { transform: finish, opacity: 1, offset: 0.9 },
+        { transform: finish, opacity: 0, offset: 0.95 },
+        { transform: 'translate(0, 0)', opacity: 0, offset: 0.96 },
+        { transform: 'translate(0, 0)', opacity: 1, offset: 1 }
+      ], { duration: Math.max(4000, Math.min(9000, distance * 12)), easing: 'linear' });
+      running.add(animation);
+      animation.onfinish = animation.oncancel = function () { running.delete(animation); animation = null; };
+    }
+    perk.addEventListener('pointerenter', ride);
+    perk.addEventListener('pointerdown', function (event) { if (event.pointerType === 'touch') ride(); });
+    var link = perk.closest('a');
+    if (link) link.addEventListener('focus', ride);
+  });
+  reduced.addEventListener('change', function () {
+    if (reduced.matches) running.forEach(function (animation) { animation.cancel(); });
+  });
 })();
 
 // KPI count-up: decorative only — the final value is already in the HTML,
