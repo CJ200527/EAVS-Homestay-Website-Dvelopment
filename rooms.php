@@ -46,7 +46,7 @@ $minPrice = $rooms ? min(array_map(fn($r)=>(float)$r['price_per_night'], $rooms)
   <div class="rooms-grid" id="roomsGrid" data-motion-stagger>
     <?php foreach($rooms as $r):
       $gal = room_photos($conn, $r);
-      $amen = room_amenities($r);
+      $amen = room_amenity_entries($r);
       $perk = trim((string)($r['perk_note'] ?? ''));
       $isScooter = $perk !== '' && stripos($perk, 'scooter') !== false;
       $desc = trim((string)($r['description'] ?? ''));
@@ -58,10 +58,10 @@ $minPrice = $rooms ? min(array_map(fn($r)=>(float)$r['price_per_night'], $rooms)
              data-capacity="<?php echo (int)$r['capacity']; ?>"
              data-perk="<?php echo $isScooter ? 'scooter' : ''; ?>">
       <a class="stay-card__media" href="room-details.php?id=<?php echo (int)$r['id']; ?>" aria-label="View <?php echo esc($r['room_name']); ?>">
-        <img class="stay-card__img stay-card__img--main" src="<?php echo esc(room_cover($r)); ?>" alt="<?php echo esc($r['room_name']); ?>" loading="lazy" decoding="async">
+        <?php if(room_cover($r)): ?><img class="stay-card__img stay-card__img--main" src="<?php echo esc(room_cover($r)); ?>" alt="<?php echo esc($r['room_name']); ?>" loading="lazy" decoding="async"><?php else: ?><span class="room-photo-empty">Photo coming soon</span><?php endif; ?>
         <?php if($altPhoto): ?><img class="stay-card__img stay-card__img--alt" src="<?php echo esc($altPhoto); ?>" alt="" loading="lazy" decoding="async"><?php endif; ?>
         <span class="stay-card__price"><b><?php echo peso($r['price_per_night']); ?></b><small>/night</small></span>
-        <?php if($perk): ?><span class="stay-card__badge"><?php echo $isScooter ? '🛵 Free scooter' : '🎁 Perk included'; ?></span><?php endif; ?>
+        <?php if($perk): ?><span class="stay-card__badge <?php echo $isScooter?'scooter-perk':''; ?>"><?php echo room_amenity_icon($isScooter ? 'Scooter' : 'Perk'); ?> <?php echo $isScooter ? 'Free scooter' : 'Perk included'; ?></span><?php endif; ?>
       </a>
       <div class="stay-card__body">
         <h3 class="serif"><a href="room-details.php?id=<?php echo (int)$r['id']; ?>"><?php echo esc($r['room_name']); ?></a></h3>
@@ -73,11 +73,10 @@ $minPrice = $rooms ? min(array_map(fn($r)=>(float)$r['price_per_night'], $rooms)
         <?php if($desc): ?><p class="stay-card__desc"><?php echo esc($desc); ?></p><?php endif; ?>
         <?php if($amen): ?>
         <div class="stay-card__chips">
-          <?php foreach(array_slice($amen, 0, 4) as $a): ?><span class="stay-card__chip"><?php echo esc($a); ?></span><?php endforeach; ?>
-          <?php if(count($amen) > 4): ?><span class="stay-card__chip">+<?php echo count($amen)-4; ?> more</span><?php endif; ?>
+          <?php foreach($amen as $a): ?><span class="stay-card__chip"><?php echo room_amenity_icon($a['label'],$a['icon']); ?> <?php echo esc($a['label']); ?></span><?php endforeach; ?>
         </div>
         <?php endif; ?>
-        <?php if($perk): ?><p class="stay-card__perk"><?php echo $isScooter ? '🛵 ' : '🎁 '; ?><?php echo esc($perk); ?></p><?php endif; ?>
+        <?php if($perk): ?><p class="stay-card__perk <?php echo $isScooter?'scooter-perk':''; ?>"><?php echo room_amenity_icon($isScooter ? 'Scooter' : 'Perk'); ?> <?php echo esc($perk); ?></p><?php endif; ?>
         <div class="stay-card__actions">
           <a href="room-details.php?id=<?php echo (int)$r['id']; ?>" class="btn btn-outline-ink btn-pill btn-sm btn-arrow"><span>View details</span></a>
           <a href="booking.php?room_id=<?php echo (int)$r['id']; ?>" class="btn btn-ocean btn-pill btn-sm btn-arrow"><span>Book</span></a>

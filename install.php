@@ -86,9 +86,17 @@ $mysqli->query("CREATE TABLE IF NOT EXISTS room_images (
   FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 $mysqli->query("ALTER TABLE room_images ADD COLUMN IF NOT EXISTS area VARCHAR(20) NOT NULL DEFAULT 'room'");
-// Default copy for the two seeded units (only fills blanks, never overwrites staff edits)
-$mysqli->query("UPDATE rooms SET bed_type='Wooden bunk beds', amenities='Air conditioning\nFlat-screen TV\nHot/cold water dispenser\nPrivate dining setup\nElectric fan backup', perk_note='Base package includes a FREE 1-day scooter rental.' WHERE id=1 AND (bed_type IS NULL OR bed_type='')");
-$mysqli->query("UPDATE rooms SET bed_type='Queen bed + bunks', amenities='Air conditioning\nFlat-screen TV\nHot/cold water dispenser\nMini-fridge\nPrivate dining setup', perk_note=NULL WHERE id=2 AND (bed_type IS NULL OR bed_type='')");
+// Default copy for the two seeded units (only fills blanks, never overwrites staff amenities).
+require_once __DIR__ . '/config/helpers.php';
+$seedAmenities = [
+  1 => room_amenities_encode(['Air conditioning','Flat-screen TV','Hot/cold water dispenser','Private dining setup','Electric fan backup'], ['aircon','tv','water','dining','fan']),
+  2 => room_amenities_encode(['Air conditioning','Flat-screen TV','Hot/cold water dispenser','Mini-fridge','Private dining setup'], ['aircon','tv','water','fridge','dining']),
+];
+$mysqli->query("UPDATE rooms SET bed_type='Wooden bunk beds', perk_note='Base package includes a FREE 1-day scooter rental.' WHERE id=1 AND (bed_type IS NULL OR bed_type='')");
+$mysqli->query("UPDATE rooms SET bed_type='Queen bed + bunks', perk_note=NULL WHERE id=2 AND (bed_type IS NULL OR bed_type='')");
+$amenitySeed = $mysqli->prepare("UPDATE rooms SET amenities=? WHERE id=? AND (amenities IS NULL OR amenities='')");
+foreach ($seedAmenities as $rid => $json) { $amenitySeed->bind_param('si', $json, $rid); $amenitySeed->execute(); }
+$amenitySeed->close();
 // Gallery backfill from the original photo folders (cover first, max 8 each)
 foreach ([1=>'room1', 2=>'room2'] as $rid=>$dir) {
   $cnt = (int)($mysqli->query("SELECT COUNT(*) c FROM room_images WHERE room_id=$rid")->fetch_assoc()['c'] ?? 0);
@@ -103,12 +111,13 @@ foreach ([1=>'room1', 2=>'room2'] as $rid=>$dir) {
     if (!in_array($rel, $list, true)) $list[] = $rel;
   }
   $list = array_slice($list, 0, 8);
-  $ins = $mysqli->prepare("INSERT INTO room_images (room_id,path,area,sort_order) VALUES (?,?,'room',?)");
-  foreach ($list as $i => $rel) { $ins->bind_param('isi', $rid, $rel, $i); $ins->execute(); }
+  $ins = $mysqli->prepare("INSERT INTO room_images (room_id,path,area,sort_order) VALUES (?,?,?,?)");
+  foreach ($list as $i => $rel) {
+    $area = room_photo_area(['path'=>$rel]); // Infer only for newly seeded rows.
+    $ins->bind_param('issi', $rid, $rel, $area, $i); $ins->execute();
+  }
+  $ins->close();
 }
-// v0.22.2 room-tour areas from the illustrative filenames
-$mysqli->query("UPDATE room_images SET area='outside' WHERE area='room' AND path LIKE '%Front View%'");
-$mysqli->query("UPDATE room_images SET area='dining' WHERE area='room' AND path LIKE '%Dining%'");
-$mysqli->query("UPDATE room_images SET area='bathroom' WHERE area='room' AND (path LIKE '%Bath%' OR path LIKE '%Comfort%')");
-$mysqli->query("UPDATE room_images SET area='kitchen' WHERE area='room' AND path LIKE '%Kitchen%'");
+// Existing areas are authoritative, including 'room'. Invalid/missing legacy
+// areas may be backfilled only by the explicit CLI room-media migration.
 echo "<h2>EAV's Homestay installed OK</h2><p>Admin login: <b>admin</b> / <b>123</b></p><p><a href='index.php'>Go to site</a> | <a href='admin/login.php'>Admin login</a></p>";

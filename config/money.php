@@ -37,7 +37,7 @@ function money_event($conn, $booking_id, $kind, $amount = 0, $method = null, $re
 }
 
 /* ---- staff verifies / records a payment ----------------------------------- */
-function money_record_payment($conn, $id, $amount, $method, $reference, $proof, $note, $actor, $when = null) {
+function money_record_payment($conn, $id, $amount, $method, $reference, $proof, $note, $actor, $when = null, $expectedPaid = null) {
     $amount = round((float)$amount, 2);
     if ($amount <= 0) return ['ok' => false, 'msg' => 'Enter an amount greater than zero.'];
     if (!in_array($method, ['Cash', 'GCash', 'Maya', 'Bank'], true)) $method = 'Cash';
@@ -48,6 +48,10 @@ function money_record_payment($conn, $id, $amount, $method, $reference, $proof, 
     $b = $st->get_result()->fetch_assoc();
     if (!$b) { $conn->rollback(); return ['ok' => false, 'msg' => 'Booking not found.']; }
     if ($b['booking_status'] === 'Declined') { $conn->rollback(); return ['ok' => false, 'msg' => 'This booking was cancelled; no payment can be recorded.']; }
+    if ($expectedPaid !== null && abs((float)$b['amount_paid'] - (float)$expectedPaid) > 0.004) {
+        $conn->rollback();
+        return ['ok' => false, 'msg' => 'Payment history changed. Refresh and check the recorded payments before trying again.'];
+    }
 
     $balance = money_balance($b);
     if ($balance <= 0.004) { $conn->rollback(); return ['ok' => false, 'msg' => 'This booking is already fully paid.']; }
@@ -60,12 +64,15 @@ function money_record_payment($conn, $id, $amount, $method, $reference, $proof, 
     if (!$up->execute()) { $conn->rollback(); return ['ok' => false, 'msg' => 'Could not update the booking.']; }
 
     money_event($conn, $id, 'payment', $applied, $method, $reference, $proof, $note ?: 'Payment received and verified by staff.', $actor, $when);
+    $st = $conn->prepare('SELECT * FROM bookings WHERE id=?');
+    $st->bind_param('i', $id); $st->execute();
+    $receiptBooking = $st->get_result()->fetch_assoc(); $st->close();
     $conn->commit();
 
     $msg = 'Payment of ' . peso($applied) . ' recorded.';
     if ($applied < $amount) $msg .= ' The amount was capped at the remaining balance.';
     $msg .= $newStatus === 'Fully Paid' ? ' Booking is now fully paid.' : ' Remaining balance: ' . peso(max(0, (float)$b['total_amount'] - $newPaid)) . '.';
-    return ['ok' => true, 'msg' => $msg, 'applied' => $applied, 'paid' => $newPaid, 'status' => $newStatus];
+    return ['ok' => true, 'msg' => $msg, 'applied' => $applied, 'paid' => $newPaid, 'status' => $newStatus, 'booking' => $receiptBooking];
 }
 
 /* ---- cancel + refund ------------------------------------------------------- */

@@ -146,9 +146,9 @@ ON DUPLICATE KEY UPDATE skey=skey;
 
 -- Seed Rooms (both P3000 for now, Room 2 package TBD)
 -- Fixed IDs so re-import does not create duplicates
-INSERT INTO rooms (id, room_name, color, capacity, price_per_night, description, image_urls, profile_image, status) VALUES
-(1, 'Room 1 - Brown Unit', 'Brown', 10, 3000.00, 'Large-capacity brown unit with wooden bunk beds, air conditioning, flat-screen TV, hot/cold water dispenser, private dining setup. Base package includes FREE 1-day scooter rental.', 'assets/images/room1/Room 1 Front View.jpg', 'assets/images/room1/Room 1 Front View.jpg', 'active'),
-(2, 'Room 2 - Blue Unit', 'Blue', 10, 3000.00, 'Large-capacity blue unit with queen bed, air conditioning, flat-screen TV, mini-fridge, hot/cold water dispenser, private wooden dining setup. Package to be updated.', 'assets/images/room2/Room 2 Front View .png', 'assets/images/room2/Room 2 Front View .png', 'active')
+INSERT INTO rooms (id, room_name, color, capacity, price_per_night, description, image_urls, profile_image, status, amenities) VALUES
+(1, 'Room 1 - Brown Unit', 'Brown', 10, 3000.00, 'Large-capacity brown unit with wooden bunk beds, air conditioning, flat-screen TV, hot/cold water dispenser, private dining setup. Base package includes FREE 1-day scooter rental.', 'assets/images/room1/Room 1 Front View.jpg', 'assets/images/room1/Room 1 Front View.jpg', 'active', '[{"label":"Air conditioning","icon":"aircon"},{"label":"Flat-screen TV","icon":"tv"},{"label":"Hot/cold water dispenser","icon":"water"},{"label":"Private dining setup","icon":"dining"},{"label":"Electric fan backup","icon":"fan"}]'),
+(2, 'Room 2 - Blue Unit', 'Blue', 10, 3000.00, 'Large-capacity blue unit with queen bed, air conditioning, flat-screen TV, mini-fridge, hot/cold water dispenser, private wooden dining setup. Package to be updated.', 'assets/images/room2/Room 2 Front View .png', 'assets/images/room2/Room 2 Front View .png', 'active', '[{"label":"Air conditioning","icon":"aircon"},{"label":"Flat-screen TV","icon":"tv"},{"label":"Hot/cold water dispenser","icon":"water"},{"label":"Mini-fridge","icon":"fridge"},{"label":"Private dining setup","icon":"dining"}]')
 ON DUPLICATE KEY UPDATE room_name=VALUES(room_name), price_per_night=VALUES(price_per_night), description=VALUES(description);
 
 -- Seed Admin: username=admin password=123 (real bcrypt hash for '123', owner role)

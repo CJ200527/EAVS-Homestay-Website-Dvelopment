@@ -12,7 +12,7 @@ const HOLD_HOURS = 24;   // unverified bookings release their dates after this
 // which is a single value that matches no row and silently disables the guard.
 const BLOCKING_STATUSES = ['Confirmed', 'CheckedIn'];
 function blocking_status_sql() { return "'" . implode("','", BLOCKING_STATUSES) . "'"; }
-const APP_VERSION = '0.24.5';
+const APP_VERSION = '0.24.8';
 
 // ---- System settings (admin Settings page; DB overrides the constants above) --
 function settings_all() {
@@ -152,29 +152,95 @@ function admin_password_ok($conn, $password) {
 }
 
 // ---- Room content (staff-editable; guest pages never hardcode by room id) ----
-function room_amenities($room) {
+// Trusted icon catalog only: stored content never supplies SVG markup.
+function room_amenity_catalog() {
+    static $catalog = null;
+    if ($catalog !== null) return $catalog;
+    $shapes = [
+        'aircon' => '<path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 3 3-3M9 20l3-3 3 3M3 10l4-1-1-4M18 19l-1-4 4-1M3 14l4 1-1 4M18 5l-1 4 4 1"/>',
+        'tv' => '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+        'wifi' => '<path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 16a5.5 5.5 0 0 1 7 0"/><circle cx="12" cy="20" r="1"/>',
+        'water' => '<path d="M12 2S5 10 5 15a7 7 0 0 0 14 0c0-5-7-13-7-13Z M9 15a3 3 0 0 0 3 3"/>',
+        'dining' => '<circle cx="12" cy="12" r="5"/><path d="M2 3v6a2 2 0 0 0 4 0V3M4 3v18M22 21V3c-3 2-3 7 0 9"/>',
+        'fridge' => '<rect x="5" y="2" width="14" height="19" rx="2"/><path d="M5 9h14M8 5v1M8 12v3M8 21v1M16 21v1"/>',
+        'scooter' => '<circle cx="5" cy="17" r="3"/><circle cx="19" cy="17" r="3"/><path d="M8 17h5a3 3 0 0 0 3-3V5h-3M16 5l3 12M3 14v-2h8v5M5 9h5"/>',
+        'parking' => '<path d="m5 7 2-4h10l2 4 2 3v8H3v-8l2-3Z M5 7h14M3 14h18M5 18v3M19 18v3M6 11h2M16 11h2"/>',
+        'shower' => '<path d="M4 21V5a3 3 0 0 1 6 0v2M6 10a4 4 0 0 1 8 0H6Z M8 14v1M12 14v1M8 18v1M12 18v1M16 14v1M16 18v1"/>',
+        'bed' => '<path d="M3 18V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11M3 18h18M3 18v3M21 18v3M3 12h18M7 9h3M14 9h3"/>',
+        'fan' => '<circle cx="12" cy="12" r="2"/><path d="M10 10C5 5 10 1 13 3c2 1 1 4 0 7M14 10c5-5 9 0 7 3-1 2-4 1-7 0M14 14c5 5 0 9-3 7-2-1-1-4 0-7M10 14c-5 5-9 0-7-3 1-2 4-1 7 0"/>',
+        'outdoors' => '<path d="M2 6c2-2 4-2 6 0s4 2 6 0 4-2 8 0M2 12c2-2 4-2 6 0s4 2 6 0 4-2 8 0M2 18c2-2 4-2 6 0s4 2 6 0 4-2 8 0"/>',
+        'check' => '<path d="m5 12 4 4L19 6"/>',
+    ];
+    $labels = [
+        'aircon'=>'Air conditioning', 'tv'=>'Flat-screen TV', 'wifi'=>'Free Wi-Fi',
+        'water'=>'Hot/cold water dispenser', 'dining'=>'Private dining setup',
+        'fridge'=>'Mini-fridge', 'scooter'=>'Free scooter', 'parking'=>'Parking',
+        'shower'=>'Hot shower', 'bed'=>'Bunk beds', 'fan'=>'Electric fan',
+        'outdoors'=>'Oceanfront lawn', 'check'=>'Extra perk',
+    ];
+    $catalog = [];
+    foreach ($labels as $key => $label) {
+        $catalog[$key] = ['label'=>$label, 'svg'=>'<svg class="amenity-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' . $shapes[$key] . '</svg>'];
+    }
+    return $catalog;
+}
+function room_amenity_key($label) {
+    $patterns = [
+        'aircon'=>'/air\s*con|aircon|\bac\b|a\/c/i', 'tv'=>'/\btv\b|television/i',
+        'wifi'=>'/wi-?fi|internet/i', 'water'=>'/dispenser|hot\/cold|drinking water/i',
+        'dining'=>'/dining|table|kitchen/i', 'fridge'=>'/fridge|refrigerator/i',
+        'scooter'=>'/scooter|motorbike|motorcycle/i', 'parking'=>'/parking|garage/i',
+        'shower'=>'/shower|bath|toilet|hot water/i', 'bed'=>'/bed|bunk/i',
+        'fan'=>'/fan/i', 'outdoors'=>'/ocean|sea|beach|lawn|garden/i',
+    ];
+    foreach ($patterns as $key => $pattern) if (preg_match($pattern, (string)$label)) return $key;
+    return 'check';
+}
+function room_amenity_icon($line, $iconKey = null) {
+    $catalog = room_amenity_catalog();
+    $key = is_string($iconKey) && isset($catalog[$iconKey]) ? $iconKey : room_amenity_key($line);
+    return $catalog[$key]['svg'];
+}
+function room_amenity_entries($room) {
+    $raw = (string)($room['amenities'] ?? '');
+    $decoded = json_decode($raw, true);
     $out = [];
-    foreach (preg_split('/\r\n|\r|\n/', (string)($room['amenities'] ?? '')) as $line) {
-        $line = trim($line);
-        if ($line !== '') $out[] = $line;
+    if (is_array($decoded) && array_is_list($decoded)) {
+        $catalog = room_amenity_catalog();
+        foreach ($decoded as $entry) {
+            if (!is_array($entry) || !is_string($entry['label'] ?? null) || trim($entry['label']) === '') continue;
+            $key = $entry['icon'] ?? null;
+            $out[] = ['label'=>$entry['label'], 'icon'=>is_string($key) && isset($catalog[$key]) ? $key : room_amenity_key($entry['label'])];
+        }
+        return $out;
+    }
+    foreach (preg_split('/\r\n|\r|\n/', $raw) as $line) {
+        if (trim($line) !== '') $out[] = ['label'=>$line, 'icon'=>room_amenity_key($line)];
     }
     return $out;
 }
-function room_amenity_icon($line) {
-    $s = strtolower((string)$line);
-    if (preg_match('/air\s*con|aircon|\bac\b|a\/c/', $s)) return '❄️';
-    if (preg_match('/\btv\b|television/', $s)) return '📺';
-    if (preg_match('/wi-?fi|internet/', $s)) return '📶';
-    if (preg_match('/dispenser|hot\/cold|drinking water/', $s)) return '💧';
-    if (preg_match('/dining|table|kitchen/', $s)) return '🍽️';
-    if (preg_match('/fridge|refrigerator/', $s)) return '🧊';
-    if (preg_match('/scooter|motorbike|motorcycle/', $s)) return '🛵';
-    if (preg_match('/parking|garage/', $s)) return '🚗';
-    if (preg_match('/shower|bath|toilet|hot water/', $s)) return '🚿';
-    if (preg_match('/bed|bunk/', $s)) return '🛏️';
-    if (preg_match('/fan/', $s)) return '🌀';
-    if (preg_match('/ocean|sea|beach|lawn|garden/', $s)) return '🌊';
-    return '✔';
+function room_amenities($room) {
+    return array_column(room_amenity_entries($room), 'label');
+}
+// POST amenity_label[] / amenity_icon[], aligned in visible row order.
+// Preserve wording exactly; whitespace-only slots are omitted. TEXT is 65,535 bytes.
+function room_amenities_encode($labels, $icons) {
+    if (!is_array($labels) || !is_array($icons) || array_keys($labels) !== array_keys($icons)) {
+        throw new InvalidArgumentException('Amenity labels and icons must be matching arrays.');
+    }
+    $catalog = room_amenity_catalog();
+    $entries = [];
+    foreach ($labels as $index => $label) {
+        $icon = $icons[$index];
+        if (!is_string($label) || !is_string($icon) || !isset($catalog[$icon])) {
+            throw new InvalidArgumentException('Each amenity needs text and a valid catalog icon.');
+        }
+        if (trim($label) !== '') $entries[] = ['label'=>$label, 'icon'=>$icon];
+    }
+    try { $json = json_encode($entries, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR); }
+    catch (JsonException $e) { throw new InvalidArgumentException('Amenities must contain valid UTF-8 text.', 0, $e); }
+    if (strlen($json) > 65535) throw new InvalidArgumentException('Amenities exceed the storage limit.');
+    return $json;
 }
 function room_gallery($conn, $roomId) {
     if (!$conn || !($conn instanceof mysqli)) return [];
@@ -229,7 +295,7 @@ function room_gallery_rows($conn, $roomId) {
 }
 function room_photo_area($row) {
     $a = strtolower(trim((string)($row['area'] ?? '')));
-    if ($a !== '' && $a !== 'room' && array_key_exists($a, room_area_options())) return $a;
+    if (array_key_exists($a, room_area_options())) return $a;
     $p = strtolower((string)($row['path'] ?? ''));
     if (strpos($p, 'dining') !== false) return 'dining';
     if (strpos($p, 'bath') !== false || preg_match('/\bcr\b|comfort/', $p)) return 'bathroom';
@@ -243,6 +309,74 @@ function room_area_photos($conn, $room, $area) {
         if (room_photo_area($row) === $area) $out[] = $row['path'];
     }
     return $out;
+}
+// Main photos are outside, not gallery slots. Deduplicate globally, cover first.
+function room_media_groups($conn, $room) {
+    $groups = array_fill_keys(['outside','room','dining','bathroom','kitchen'], []);
+    $seen = [];
+    $append = function ($path, $area) use (&$groups, &$seen) {
+        $path = trim((string)$path);
+        if ($path === '' || isset($seen[$path])) return;
+        $seen[$path] = true;
+        $groups[$area][] = ['path'=>$path, 'area'=>$area];
+    };
+    $append(room_cover($room), 'outside');
+    $append($room['image_urls'] ?? '', 'outside');
+    // Always query this room, never collect paths from another unit or directory.
+    foreach (room_gallery_rows($conn, $room['id'] ?? 0) as $row) {
+        $append($row['path'], room_photo_area($row));
+    }
+    return $groups;
+}
+// Pure validation. $saved MUST be gallery rows selected for the locked target room
+// (not main photos). $moves is [photoId => area], $addCounts is [area => int].
+// Call under the room save transaction before writes/uploads; no implicit pruning.
+function room_gallery_validate($saved, $removedIds, $moves, $addCounts) {
+    foreach ([$saved,$removedIds,$moves,$addCounts] as $input) {
+        if (!is_array($input)) throw new InvalidArgumentException('Gallery inputs must be arrays.');
+    }
+    $counts = array_fill_keys(['outside','room','dining','bathroom','kitchen'], 0);
+    $idValue = function ($id) {
+        if ((!is_int($id) && !is_string($id)) || !preg_match('/^[1-9][0-9]*$/D', (string)$id)
+            || filter_var($id, FILTER_VALIDATE_INT) === false) {
+            throw new InvalidArgumentException('Invalid gallery photo ID.');
+        }
+        return (int)$id;
+    };
+    $owned = [];
+    foreach ($saved as $row) {
+        if (!is_array($row)) throw new InvalidArgumentException('Invalid saved gallery row.');
+        $id = $idValue($row['id'] ?? null);
+        if (isset($owned[$id])) throw new InvalidArgumentException('Duplicate saved gallery photo.');
+        $owned[$id] = room_photo_area($row);
+    }
+    $removed = [];
+    foreach ($removedIds as $rawId) {
+        $id = $idValue($rawId);
+        if (!isset($owned[$id])) throw new InvalidArgumentException('Cannot remove a photo outside this room.');
+        if (isset($removed[$id])) throw new InvalidArgumentException('Duplicate removal ID.');
+        $removed[$id] = true;
+    }
+    $changed = (bool)$removed;
+    foreach ($moves as $rawId => $area) {
+        $id = $idValue($rawId);
+        if (!isset($owned[$id])) throw new InvalidArgumentException('Cannot move a photo outside this room.');
+        if (!is_string($area) || !array_key_exists($area, $counts)) throw new InvalidArgumentException('Invalid gallery area.');
+        // Full forms send area selects even for checked removal tiles.
+        if (!isset($removed[$id]) && $owned[$id] !== $area) { $owned[$id] = $area; $changed = true; }
+    }
+    foreach ($owned as $id => $area) if (!isset($removed[$id])) $counts[$area]++;
+    foreach ($addCounts as $area => $count) {
+        if (!array_key_exists($area, $counts) || !is_int($count) || $count < 0 || $count > 4) {
+            throw new InvalidArgumentException('Invalid gallery upload count or area.');
+        }
+        if ($count > 0) $changed = true;
+        $counts[$area] += $count;
+    }
+    if ($changed) foreach ($counts as $area => $count) {
+        if ($count > 4) throw new InvalidArgumentException(room_area_label($area) . ' exceeds four photos. Explicitly remove or move the excess photos.');
+    }
+    return $counts;
 }
 // Display name from the profile parts: "Juan A. Dela Cruz".
 function admin_full_name($first, $mi, $last) {
@@ -297,64 +431,75 @@ function toast_script($msgs, $cat = 'error') {
     }
     return $js === '' ? '' : '<script>document.addEventListener("DOMContentLoaded",function(){' . $js . '});</script>';
 }
-// Plain-text receipt sent after a guest booking. Local XAMPP has no mail
-// server, so it returns false there and the on-screen receipt remains the copy.
-function booking_receipt_mail($conn, $bookingId) {
-    $id = (int)$bookingId;
-    $st = $conn->prepare("SELECT b.*, r.room_name FROM bookings b JOIN rooms r ON r.id=b.room_id WHERE b.id=?");
-    if (!$st) return false;
-    $st->bind_param('i', $id); $st->execute();
-    $b = $st->get_result()->fetch_assoc(); $st->close();
-    if (!$b) return false;
+function booking_payment_summary($b) {
+    $pending = empty($b['payment_verified_at']) && $b['booking_status'] !== 'Declined';
+    $total = (float)$b['total_amount'];
+    $fee = min($total, (float)$b['reservation_fee']);
+    return [
+        'pending' => $pending,
+        'fee' => $fee,
+        'balance' => max(0.0, round($total - (float)$b['amount_paid'], 2)),
+        'expected_balance' => max(0.0, round($total - $fee, 2)),
+        'title' => $b['booking_status'] === 'Declined' ? 'Booking summary' : ($pending ? 'Booking acknowledgement' : 'Payment receipt'),
+        'note' => $b['booking_status'] === 'Declined' ? 'This booking is cancelled; its dates are no longer reserved.' : ($pending
+            ? 'The expected balance applies once the reservation fee is verified. Please do not pay it twice.'
+            : 'Verified payments are already deducted. Pay only the remaining balance.'),
+    ];
+}
+function booking_receipt_message($b, $paymentAmount = null, $paymentMethod = null) {
+    $s = booking_payment_summary($b);
+    $site = preg_replace('/[\r\n]+/', ' ', site_info('name'));
+    $lines = [
+        'Hello ' . preg_replace('/[\r\n]+/', ' ', (string)$b['guest_name']) . ',',
+        '',
+        $s['pending'] ? 'Your booking is confirmed. Your reservation fee is awaiting staff verification.' : 'Your payment has been received and verified by staff.',
+    ];
+    if ($s['pending'] && !empty($b['hold_expires_at'])) $lines[] = 'Dates held until: ' . fmt_dt($b['hold_expires_at']) . '.';
+    $lines = array_merge($lines, [
+        '',
+        'Reference: ' . booking_ref($b['id']),
+        'Room: ' . $b['room_name'],
+        'Check-in: ' . fmt_d($b['check_in']) . ' (from ' . policy_check_in() . ')',
+        'Check-out: ' . fmt_d($b['check_out']) . ' (by ' . policy_check_out() . ')',
+        'Nights: ' . nights_between($b['check_in'], $b['check_out']),
+        'Guests: ' . (int)$b['num_guests'],
+        '',
+        'Total for stay: ' . peso($b['total_amount']),
+        'Reservation fee: ' . peso($s['fee']) . ($s['pending'] ? ' — awaiting verification' : ''),
+        'The reservation fee is included in the total, not an extra charge (non-refundable once paid).',
+    ]);
+    if ($s['pending']) {
+        $lines[] = 'Payment method: ' . $b['payment_method'];
+        $lines[] = 'Expected balance on arrival: ' . peso($s['expected_balance']) . ' once the reservation fee is verified.';
+        $lines[] = 'This acknowledgement is not proof of payment. We will email a payment receipt after verification.';
+    } else {
+        if ($paymentAmount !== null) $lines[] = 'Payment received: ' . peso($paymentAmount) . ' via ' . $paymentMethod;
+        $lines[] = 'Total payments verified: ' . peso($b['amount_paid']);
+        $lines[] = 'Remaining balance: ' . peso($s['balance']);
+        $lines[] = 'Payment status: ' . $b['payment_status'];
+    }
+    $lines = array_merge($lines, ['', $s['note'], 'Keep this email and present it on arrival.', '', $site, site_info('address'), site_info('phone')]);
+    return ['subject' => $s['title'] . ' ' . booking_ref($b['id']) . ' — ' . $site, 'body' => implode("\r\n", $lines)];
+}
+// Use the committed action snapshot so later payments cannot change this email's stage or amounts.
+function booking_receipt_mail($b, $paymentAmount = null, $paymentMethod = null) {
+    if ($b['booking_status'] === 'Declined') return false;
     $to = trim((string)($b['email'] ?? ''));
     if ($to === '' || !filter_var($to, FILTER_VALIDATE_EMAIL)) return false;
 
-    // Never route SMTP off this demo machine; the live host is the sender.
+    // Local and CLI requests must never submit guest mail.
     $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+    if ($host === '::1' || strpos($host, '[::1]') === 0) return false;
     $host = preg_replace('/:\d+$/', '', $host);
-    $host = preg_replace('/[^a-z0-9.\-]/', '', $host);
-    if ($host === '' || in_array($host, ['localhost', '127.0.0.1', '::1'], true)) return false;
+    if ($host === '' || in_array($host, ['localhost', '127.0.0.1'], true) || !preg_match('/^[a-z0-9][a-z0-9.\-]*$/', $host)) return false;
 
     $site = preg_replace('/[\r\n]+/', ' ', site_info('name'));
-    $addr = site_info('address');
-    $phone = site_info('phone');
     $reply = site_info('email');
-    $from = 'no-reply@' . $host;
-    $name = preg_replace('/[\r\n]+/', ' ', (string)$b['guest_name']);
-    $nn = nights_between($b['check_in'], $b['check_out']);
-    $paid = (float)$b['amount_paid'];
-    $bal = max(0, (float)$b['total_amount'] - $paid);
-    $subject = 'Booking confirmed #' . $id . ' — ' . $site;
-    $body = implode("\r\n", [
-        'Hello ' . $name . ',',
-        '',
-        'Your booking is confirmed. Your dates are now reserved for ' . policy_hold_hours() . ' hours while we verify your reservation fee.',
-        '',
-        'Reference: #' . $id,
-        'Room: ' . $b['room_name'],
-        'Check-in: ' . date('M j, Y', strtotime($b['check_in'])) . ' (from ' . policy_check_in() . ')',
-        'Check-out: ' . date('M j, Y', strtotime($b['check_out'])) . ' (by ' . policy_check_out() . ')',
-        'Nights: ' . $nn,
-        'Guests: ' . (int)$b['num_guests'],
-        '',
-        'Total: ' . peso($b['total_amount']),
-        'Reservation fee: ' . peso($b['reservation_fee']) . ' (non-refundable once paid)',
-        'Payment method: ' . $b['payment_method'],
-        'Payment option: ' . $b['payment_type'],
-        'Paid so far: ' . peso($paid),
-        'Balance on arrival: ' . peso($bal),
-        'Payment status: ' . $b['payment_status'],
-        '',
-        'Keep this email as your receipt. Present it on arrival.',
-        '',
-        $site,
-        $addr,
-        $phone,
-    ]);
+    $message = booking_receipt_message($b, $paymentAmount, $paymentMethod);
     $headers = "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n";
-    $headers .= 'From: ' . $site . ' <' . $from . ">\r\n";
+    $headers .= 'From: ' . $site . ' <no-reply@' . $host . ">\r\n";
     if (filter_var($reply, FILTER_VALIDATE_EMAIL)) $headers .= 'Reply-To: ' . $reply . "\r\n";
-    return @mail($to, $subject, $body, $headers);
+    return @mail($to, $message['subject'], $message['body'], $headers);
 }
 // ---------------------------------------------------------------------------
 // Admin alert emails (v0.23.5). Sent to every active, approved account that

@@ -19,12 +19,14 @@ foreach ($f in @('admin\dashboard.php','admin\bookings.php','admin\rooms.php','a
                  'admin\layout.php','admin\login.php','admin\reports.php','admin\report-bookings.php',
                  'admin\report-revenue.php','admin\report-occupancy.php','admin\report_common.php',
                  'config\helpers.php','config\money.php','config\image.php','config\pdf.php',
-                 'config\session.php','.htaccess',
+                 'config\session.php','config\room-save.php','.htaccess',
                  'index.php','rooms.php','room-details.php',
                  'booking.php','booking-success.php','check-availability.php','terms.php',
                  'includes\header.php','includes\footer.php','includes\terms-content.php',
                  'assets\css\style.css','assets\css\admin.css','assets\css\reports.css',
                  'assets\js\main.js','assets\js\motion.js','assets\js\gallery.js','assets\js\admin.js','assets\js\chime.js',
+                 'assets\css\uploads.css','assets\css\room-editor.css',
+                 'assets\js\uploads.js','assets\js\room-editor.js','assets\js\offers.js',
                  'database.sql','install.php')) {
     $a = (Get-FileHash "$src\$f" -Algorithm MD5).Hash
     $b = (Get-FileHash "$mirror\$f" -Algorithm MD5).Hash
@@ -98,6 +100,30 @@ $b1 = $r1.Content.ReadAsStringAsync().Result
 if ($b1 -match 'Fatal error|Uncaught') { Bad "booking POST throws a PHP fatal error" }
 elseif ($b1 -notmatch 'receiptModal') { Bad "booking POST did not confirm (no receipt)" }
 else { Ok "booking POST confirms instantly" }
+if ($b1 -match 'Booking acknowledgement' -and $b1 -match 'Expected balance on arrival' -and $b1 -match '5,000.00' -and $b1 -match 'once the reservation fee is verified') { Ok 'guest acknowledgement shows conditional balance' }
+else { Bad 'guest acknowledgement is missing the conditional arrival balance' }
+$testId = [int]((& 'C:\xampp\mysql\bin\mysql.exe' -u root -N -e "USE eavs_homestay; SELECT id FROM bookings WHERE guest_name='verify-bot' ORDER BY id DESC LIMIT 1;") -join '')
+$desk = $c.GetStringAsync("$base/admin/bookings.php").Result
+if ($desk -match 'name="expected_paid" value="0.00"' -and $desk -match 'value="1000" class="form-control" required') { Ok 'first verification defaults to reservation fee' }
+else { Bad 'first verification does not default to reservation fee' }
+$pay = New-Object System.Net.Http.MultipartFormDataContent
+foreach ($kv in @(@('record_payment',"$testId"),@('amount','1000'),@('method','GCash'),@('expected_paid','0'))) {
+    $pay.Add((New-Object System.Net.Http.StringContent([string]$kv[1])), $kv[0])
+}
+$paidHtml = $c.PostAsync("$base/admin/bookings.php", $pay).Result.Content.ReadAsStringAsync().Result
+if ($paidHtml -match 'payment receipt email could not be sent') { Ok 'local payment success reports mail failure without losing payment' }
+else { Bad 'payment action did not attempt receipt notification' }
+$repeatPay = New-Object System.Net.Http.MultipartFormDataContent
+foreach ($kv in @(@('record_payment',"$testId"),@('amount','1000'),@('method','GCash'),@('expected_paid','0'))) {
+    $repeatPay.Add((New-Object System.Net.Http.StringContent([string]$kv[1])), $kv[0])
+}
+$repeatHtml = $c.PostAsync("$base/admin/bookings.php", $repeatPay).Result.Content.ReadAsStringAsync().Result
+$ledgerCheck = (& 'C:\xampp\mysql\bin\mysql.exe' -u root -N -e "USE eavs_homestay; SELECT CONCAT(b.amount_paid,':',COUNT(e.id),':',SUM(e.amount)) FROM bookings b JOIN booking_events e ON e.booking_id=b.id AND e.kind='payment' WHERE b.id=$testId GROUP BY b.id;") -join ''
+if ($ledgerCheck.Trim() -eq '1000.00:1:1000.00' -and $repeatHtml -match 'Payment history changed') { Ok 'repeat verification is rejected with one payment only' }
+else { Bad "repeat payment protection failed: $ledgerCheck" }
+$receipt = $c.GetStringAsync("$base/booking-success.php?id=$testId").Result
+if ($receipt -match 'Payment receipt' -and $receipt -notmatch 'Expected balance on arrival' -and $receipt -match '5,000.00') { Ok 'verified receipt uses actual balance without another fee deduction' }
+else { Bad 'verified receipt still uses pending estimate' }
 
 $mp2 = New-Object System.Net.Http.MultipartFormDataContent
 foreach ($kv in @(@('room_id','1'),@('guest_name','verify-bot'),@('phone','09000000002'),

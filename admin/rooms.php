@@ -1,88 +1,22 @@
 <?php require_once 'auth.php'; require_once '../config/db.php'; require_once '../config/helpers.php'; require_once '../config/image.php'; require_once 'layout.php';
 require_admin(); // Rooms inventory is Admin/Owner territory; staff run bookings.
-$msg=''; $edit=null; $editGallery=[];
-function room_gallery_add($conn, $roomId, $files, &$err, $area='room') {
-  if(!in_array($area, array_keys(room_area_options()), true)) $area='room';
-  $count=(int)($conn->query("SELECT COUNT(*) c FROM room_images WHERE room_id=".(int)$roomId)->fetch_assoc()['c']);
-  $max=(int)($conn->query("SELECT COALESCE(MAX(sort_order),0) m FROM room_images WHERE room_id=".(int)$roomId)->fetch_assoc()['m']);
-  $names=(isset($files['name'])&&is_array($files['name']))?$files['name']:[];
-  foreach($names as $i=>$n){
-    if($n===''||$count>=8) continue;
-    $one=['name'=>$n,'type'=>$files['type'][$i]??'','tmp_name'=>$files['tmp_name'][$i]??'','error'=>$files['error'][$i]??UPLOAD_ERR_NO_FILE,'size'=>$files['size'][$i]??0];
-    $e2=''; $path=image_store($one,'assets/images/rooms','roomg',$e2,2000);
-    if($path){
-      $max++; $count++;
-      $ins=$conn->prepare("INSERT INTO room_images (room_id,path,area,sort_order) VALUES (?,?,?,?)");
-      $ins->bind_param('issi',$roomId,$path,$area,$max); $ins->execute(); $ins->close();
-    } elseif($e2){ $err=$e2; }
-  }
-}
+require_once '../config/room-save.php';
+$msg=''; $edit=null; $editGallery=[]; $failedAction=''; $failedPost=[];
 if($_SERVER['REQUEST_METHOD']==='POST'){
-  $action=$_POST['action']??'';
-  if($action==='create'||$action==='update'){
-    $name=trim($_POST['room_name']??''); $color=trim($_POST['color']??'');
-    $cap=max(1,(int)($_POST['capacity']??1)); $price=max(0,(float)($_POST['price']??0));
-    $desc=trim($_POST['description']??'');
-    $bed=trim($_POST['bed_type']??''); $amen=trim($_POST['amenities']??''); $perk=trim($_POST['perk_note']??'');
-    if(strlen($name)<2) $msg='Room name is required.';
-    else{
-      if($action==='create'){
-        $img=null;
-        if(empty($_FILES['cover']['name'])) $msg='Cover photo is required.';
-        if(!$msg) $img=image_store($_FILES['cover'],'assets/images/rooms','room',$msg,2000);
-        $prof=null;
-        if(!$msg&&!empty($_FILES['profile']['name'])){ $e3=''; $prof=image_store($_FILES['profile'],'assets/images/rooms','prof',$e3,2000); if($e3)$msg=$e3; }
-        if($img&&!$msg){
-          $st=$conn->prepare("INSERT INTO rooms (room_name,color,capacity,price_per_night,description,image_urls,profile_image,status,bed_type,amenities,perk_note) VALUES (?,?,?,?,?,?,?,'pending',?,?,?)");
-          $st->bind_param('ssidssssss',$name,$color,$cap,$price,$desc,$img,$prof,$bed,$amen,$perk); $st->execute();
-          $nid=(int)$conn->insert_id; $st->close();
-          room_gallery_add($conn,$nid,$_FILES['gallery']??[],$msg,(string)($_POST['gallery_area']??'room'));
-          flash('Room added as Pending. It is not visible on the site until you approve it.');
-          header('Location: rooms.php?added='.$nid); exit;
-        }
-      } else {
-        $id=(int)($_POST['id']??0);
-        $old=$conn->query("SELECT * FROM rooms WHERE id=$id")->fetch_assoc();
-        if(!$old) $msg='Room not found.';
-        else{
-          $img=$old['image_urls'];
-          if(!empty($_FILES['cover']['name'])){
-            $e2=''; $new=image_store($_FILES['cover'],'assets/images/rooms','room',$e2,2000);
-            if($new){ $img=$new; image_delete($old['image_urls']); }
-            elseif($e2) $msg=$e2;
-          }
-          $prof=$old['profile_image'] ?? null;
-          if(!empty($_FILES['profile']['name'])){
-            $e3=''; $newProf=image_store($_FILES['profile'],'assets/images/rooms','prof',$e3,2000);
-            if($newProf){ if($prof && $prof!==$newProf) image_delete($prof); $prof=$newProf; }
-            elseif($e3) $msg=$e3;
-          }
-          if(!$msg){
-            $st=$conn->prepare("UPDATE rooms SET room_name=?,color=?,capacity=?,price_per_night=?,description=?,image_urls=?,profile_image=?,bed_type=?,amenities=?,perk_note=? WHERE id=?");
-            $st->bind_param('ssidssssssi',$name,$color,$cap,$price,$desc,$img,$prof,$bed,$amen,$perk,$id); $st->execute(); $st->close();
-            $rm=$_POST['remove_images']??[];
-            if($rm){
-              $ids=implode(',',array_map('intval',(array)$rm));
-              $g=$conn->query("SELECT id,path FROM room_images WHERE room_id=$id AND id IN ($ids)");
-              $paths=[]; while($row=$g->fetch_assoc()){ $paths[]=$row['path']; $conn->query("DELETE FROM room_images WHERE id=".(int)$row['id']); }
-              foreach($paths as $p) image_delete($p);
-            }
-            if(!empty($_POST['area']) && is_array($_POST['area'])){
-              $valid=array_keys(room_area_options());
-              $up=$conn->prepare("UPDATE room_images SET area=? WHERE id=? AND room_id=?");
-              foreach($_POST['area'] as $imgId=>$areaVal){
-                $imgId=(int)$imgId; $areaVal=(string)$areaVal;
-                if($imgId<=0 || !in_array($areaVal,$valid,true)) continue;
-                $up->bind_param('sii',$areaVal,$imgId,$id); $up->execute();
-              }
-              $up->close();
-            }
-            room_gallery_add($conn,$id,$_FILES['gallery']??[],$msg,(string)($_POST['gallery_area']??'room'));
-            if($msg) flash($msg,'error'); else flash('Room updated.');
-            header('Location: rooms.php'); exit;
-          }
-        }
-      }
+  $action=is_string($_POST['action']??null)?$_POST['action']:'';
+  if(!$_POST){
+    $msg='The request was empty or exceeded the server upload limit. Nothing was saved. Reselect fewer or smaller files.';
+    $failedAction=isset($_GET['edit'])?'update':'create';
+  } elseif($action==='create'||$action==='update'){
+    try {
+      $savedId=room_save($conn,$_POST,$_FILES,(int)($_SERVER['CONTENT_LENGTH']??0));
+      flash($action==='create'?'Room added as Pending. It is not visible on the site until you approve it.':'Room updated.');
+      header('Location: rooms.php'.($action==='create'?'?added='.$savedId:'')); exit;
+    } catch (Throwable $e) {
+      if($e instanceof InvalidArgumentException) $msg=$e->getMessage();
+      else { error_log('Room save failed: '.$e->getMessage()); $msg='The room could not be saved. Please try again.'; }
+      $msg.=' Nothing was changed. Saved photos are preserved; reselect any unsaved files.';
+      $failedAction=$action; $failedPost=$_POST;
     }
   } elseif($action==='approve'||$action==='delete'){
     $id=(int)($_POST['id']??0);
@@ -101,7 +35,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     $g=$conn->query("SELECT path FROM room_images WHERE room_id=$id");
     while($x=$g->fetch_assoc()) $paths[]=$x['path'];
     $st=$conn->prepare("DELETE FROM rooms WHERE id=?"); $st->bind_param('i',$id); $st->execute(); $st->close();
-    foreach($paths as $p) image_delete($p);
+    room_save_cleanup_old($conn,$paths);
     flash('Room deleted.'); header('Location: rooms.php'); exit;
   } elseif($action==='deactivate'){
     $id=(int)($_POST['id']??0);
@@ -109,7 +43,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     flash('Room hidden from the site. Guests can no longer see it.'); header('Location: rooms.php'); exit;
   }
 }
-if(isset($_GET['edit'])){ $id=(int)$_GET['edit'];
+$editId=$failedAction==='update'?(int)(is_scalar($failedPost['id']??null)?$failedPost['id']:($_GET['edit']??0)):(int)($_GET['edit']??0);
+if($editId && $failedAction!=='create'){ $id=$editId;
   $st=$conn->prepare("SELECT * FROM rooms WHERE id=?"); $st->bind_param('i',$id); $st->execute();
   $edit=$st->get_result()->fetch_assoc();
   if($edit){
@@ -152,6 +87,8 @@ $kActList=$conn->query("SELECT b.id,b.guest_name,b.room_id,b.check_in,b.check_ou
 admin_shell_open('Rooms','rooms',false,false,'paper');
 admin_strip('Rooms','Check, add and edit units', '');
 ?>
+<link rel="stylesheet" href="../assets/css/room-editor.css?v=20261207j">
+<noscript><style>body.theme-paper .room-editor-modal{display:block;position:static;opacity:1;overflow:visible}body.theme-paper .room-editor-modal .modal-dialog{transform:none;max-height:none}body.theme-paper .room-editor-modal .modal-content,body.theme-paper .room-editor-modal .modal-body{max-height:none;overflow:visible}body.theme-paper .room-editor-modal [data-bs-dismiss]{display:none}</style></noscript>
 <div class="row g-3 mb-3">
   <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
     <div class="kpi-main"><span class="kpi-badge"><svg class="kpi-icon"><use href="#i-bed"/></svg></span>
@@ -211,115 +148,104 @@ admin_strip('Rooms','Check, add and edit units', '');
 <button class="btn btn-ocean" data-bs-toggle="modal" data-bs-target="#newRoom"><svg class="nav-ic"><use href="#i-plus"/></svg> New room</button>
 </div>
 </div></div>
-<!-- Add room modal -->
-<div class="modal fade" id="newRoom" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable eavm"><div class="modal-content">
+<?php
+$roomLimits=room_save_limits(); $amenityCatalog=room_amenity_catalog();
+$editors=['create'=>null]; if($edit) $editors['update']=$edit;
+foreach($editors as $mode=>$record):
+  $isEdit=$mode==='update'; $prefix=$isEdit?'er':'nr'; $modalId=$isEdit?'editRoom':'newRoom';
+  $retry=$failedAction===$mode; $posted=$retry?$failedPost:[];
+  $val=function($key,$fallback='') use($posted,$record) { return is_string($posted[$key]??null)?$posted[$key]:(string)($record[$key]??$fallback); };
+  $savedGallery=$isEdit?$editGallery:[]; $removed=is_array($posted['remove_images']??null)?$posted['remove_images']:[]; $moves=is_array($posted['area']??null)?$posted['area']:[];
+  $entries=room_amenity_entries($record??['amenities'=>"Air conditioning\nFlat-screen TV\nHot/cold water dispenser\nFree Wi-Fi"]);
+  if($retry && $posted) {
+    $entries=[]; foreach((is_array($posted['amenity_label']??null)?$posted['amenity_label']:[]) as $i=>$label) if(is_string($label)) {
+      $icon=is_array($posted['amenity_icon']??null)?($posted['amenity_icon'][$i]??'check'):'check';
+      $entries[]=['label'=>$label,'icon'=>is_string($icon)&&isset($amenityCatalog[$icon])?$icon:'check'];
+    }
+  }
+  $entries=array_merge($entries,array_fill(0,3,['label'=>'','icon'=>'check','blank'=>true]));
+  $areaCounts=array_fill_keys(room_save_areas(),0);
+  foreach($savedGallery as $gi) if(!in_array((string)$gi['id'],$removed,true)) {
+    $to=$moves[$gi['id']]??room_photo_area($gi); if(!is_string($to)||!isset($areaCounts[$to])) $to=room_photo_area($gi); $areaCounts[$to]++;
+  }
+?>
+<div class="modal fade room-editor-modal" id="<?php echo $modalId; ?>" tabindex="-1" aria-labelledby="<?php echo $prefix; ?>_title" <?php echo ($isEdit||$retry)?'data-auto-open="1"':''; ?>>
+<div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable eavm"><div class="modal-content">
 <div class="modal-header eavm-head">
-  <span class="eavm-head__ic" aria-hidden="true"><svg class="nav-ic"><use href="#i-plus"/></svg></span>
-  <div class="eavm-head__text">
-    <span class="eavm-eyebrow">Rooms</span>
-    <h5 class="modal-title serif">Add a room</h5>
-    <p class="eavm-sub">Create a unit for the guest site. It stays hidden until you approve it.</p>
-  </div>
-  <button class="btn-close" data-bs-dismiss="modal" type="button" aria-label="Close"></button>
+  <span class="eavm-head__ic" aria-hidden="true"><svg class="nav-ic"><use href="#<?php echo $isEdit?'a-edit':'i-plus'; ?>"/></svg></span>
+  <div class="eavm-head__text"><span class="eavm-eyebrow">Rooms<?php echo $isEdit?' · #'.(int)$record['id']:''; ?></span>
+    <h5 id="<?php echo $prefix; ?>_title" class="modal-title serif"><?php echo $isEdit?'Edit room':'Add a room'; ?></h5>
+    <p class="eavm-sub"><?php echo $isEdit?'Update the details and photos together when you save.':'Create a unit. It stays hidden until you approve it.'; ?></p>
+  </div><button class="btn-close" data-bs-dismiss="modal" type="button" aria-label="Close"></button>
 </div>
-<form method="post" enctype="multipart/form-data" class="eavm-form"><div class="modal-body eavm-body">
-<input type="hidden" name="action" value="create">
-<section class="eavm-sec">
-  <div class="eavm-sec__head"><h6 class="eavm-sec__title">Unit details</h6><p class="eavm-sec__hint">Name, colour and sleeping capacity.</p></div>
-  <div class="eavm-grid">
-    <div class="eavm-field span-6"><label class="form-label" for="nr_name">Room name</label><input id="nr_name" name="room_name" class="form-control" required placeholder="Room 3 - Green Unit"></div>
-    <div class="eavm-field span-3"><label class="form-label" for="nr_color">Colour</label><input id="nr_color" name="color" class="form-control" placeholder="Green"></div>
-    <div class="eavm-field span-3"><label class="form-label" for="nr_cap">Capacity</label><input id="nr_cap" type="number" name="capacity" class="form-control" min="1" max="20" value="10"></div>
-    <div class="eavm-field span-4"><label class="form-label" for="nr_price">Price per night</label><input id="nr_price" type="number" step="0.01" name="price" class="form-control" value="3000"></div>
-    <div class="eavm-field span-8"><label class="form-label" for="nr_bed">Bed type</label><input id="nr_bed" name="bed_type" class="form-control" placeholder="Wooden bunk beds"><small class="eavm-hint">Shown on the guest room cards.</small></div>
-  </div>
-</section>
-<section class="eavm-sec">
-  <div class="eavm-sec__head"><h6 class="eavm-sec__title">Photos</h6><p class="eavm-sec__hint">The front photo is what guests see first; the cover is the fallback.</p></div>
-  <div class="eavm-grid">
-    <div class="eavm-field span-6 eavm-field--file"><label class="form-label" for="nr_prof">Front photo <span class="eavm-opt">Room profile</span></label><input id="nr_prof" type="file" name="profile" accept="image/*" class="form-control"><small class="eavm-hint">Outside / front-door view. Used as the thumbnail in Rooms and on guest cards. Falls back to the cover.</small></div>
-    <div class="eavm-field span-6 eavm-field--file"><label class="form-label" for="nr_cover">Cover photo</label><input id="nr_cover" type="file" name="cover" accept="image/*" class="form-control" required><small class="eavm-hint">jpg / png / webp, up to 50MB.</small></div>
-    <div class="eavm-field span-12 eavm-field--file"><label class="form-label" for="nr_gal">Gallery photos <span class="eavm-opt">Optional</span></label><input id="nr_gal" type="file" name="gallery[]" accept="image/*" class="form-control" multiple><small class="eavm-hint">Select several at once — up to 8 photos per room, each up to 50MB.</small></div>
-    <div class="eavm-field span-6"><label class="form-label" for="nr_gal_area">Area for new gallery photos</label><select id="nr_gal_area" name="gallery_area" class="form-select"><?php foreach(room_area_options() as $ak=>$av): ?><option value="<?php echo esc($ak); ?>"><?php echo esc($av); ?></option><?php endforeach; ?></select><small class="eavm-hint">Feeds the Room tour section on the guest page.</small></div>
-  </div>
-</section>
-<section class="eavm-sec">
-  <div class="eavm-sec__head"><h6 class="eavm-sec__title">Description &amp; amenities</h6><p class="eavm-sec__hint">Plain-language details guests will read on the site.</p></div>
-  <div class="eavm-grid">
-    <div class="eavm-field span-12"><label class="form-label" for="nr_desc">Description</label><textarea id="nr_desc" name="description" class="form-control" rows="2" placeholder="What makes this unit special"></textarea></div>
-    <div class="eavm-field span-6"><label class="form-label" for="nr_amen">Amenities</label><textarea id="nr_amen" name="amenities" class="form-control" rows="5">Air conditioning
-Flat-screen TV
-Hot/cold water dispenser
-Free Wi-Fi</textarea><small class="eavm-hint">One per line. Guests see each as a bullet with a matching icon.</small></div>
-    <div class="eavm-field span-6"><label class="form-label" for="nr_perk">Package note <span class="eavm-opt">Optional</span></label><input id="nr_perk" name="perk_note" class="form-control" placeholder="e.g. Includes a FREE 1-day scooter rental"><small class="eavm-hint">Shown as a highlighted note on the guest room page. Leave blank for none.</small></div>
-  </div>
-</section>
-</div><div class="modal-footer eavm-foot">
-  <p class="eavm-foot__note">New rooms start as <b>Pending</b> until you approve them.</p>
-  <div class="eavm-actions"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button class="btn btn-ocean">Submit for approval</button></div>
-</div></form>
-</div></div></div>
-<?php if($edit): ?>
-<div class="modal fade" id="editRoom" tabindex="-1" data-auto-open="1"><div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable eavm"><div class="modal-content">
-<div class="modal-header eavm-head">
-  <span class="eavm-head__ic" aria-hidden="true"><svg class="nav-ic"><use href="#a-edit"/></svg></span>
-  <div class="eavm-head__text">
-    <span class="eavm-eyebrow">Rooms · #<?php echo (int)$edit['id']; ?></span>
-    <h5 class="modal-title serif">Edit room</h5>
-    <p class="eavm-sub"><?php echo esc($edit['room_name']); ?> — changes appear on the guest site as soon as you save.</p>
-  </div>
-  <button class="btn-close" data-bs-dismiss="modal" type="button" aria-label="Close"></button>
-</div>
-<form method="post" enctype="multipart/form-data" class="eavm-form"><div class="modal-body eavm-body">
-<input type="hidden" name="action" value="update"><input type="hidden" name="id" value="<?php echo (int)$edit['id']; ?>">
-<section class="eavm-sec">
-  <div class="eavm-sec__head"><h6 class="eavm-sec__title">Unit details</h6><p class="eavm-sec__hint">Name, colour and sleeping capacity.</p></div>
-  <div class="eavm-grid">
-    <div class="eavm-field span-6"><label class="form-label" for="er_name">Room name</label><input id="er_name" name="room_name" class="form-control" required value="<?php echo esc($edit['room_name']); ?>"></div>
-    <div class="eavm-field span-3"><label class="form-label" for="er_color">Colour</label><input id="er_color" name="color" class="form-control" value="<?php echo esc($edit['color']); ?>"></div>
-    <div class="eavm-field span-3"><label class="form-label" for="er_cap">Capacity</label><input id="er_cap" type="number" name="capacity" class="form-control" min="1" max="20" value="<?php echo (int)$edit['capacity']; ?>"></div>
-    <div class="eavm-field span-4"><label class="form-label" for="er_price">Price per night</label><input id="er_price" type="number" step="0.01" name="price" class="form-control" value="<?php echo esc($edit['price_per_night']); ?>"></div>
-    <div class="eavm-field span-8"><label class="form-label" for="er_bed">Bed type</label><input id="er_bed" name="bed_type" class="form-control" value="<?php echo esc($edit['bed_type']??''); ?>" placeholder="Wooden bunk beds"><small class="eavm-hint">Shown on the guest room cards.</small></div>
-  </div>
-</section>
-<section class="eavm-sec">
-  <div class="eavm-sec__head"><h6 class="eavm-sec__title">Photos</h6><p class="eavm-sec__hint">Leave a field empty to keep the current photo.</p></div>
-  <div class="eavm-grid">
-    <div class="eavm-field span-6 eavm-field--file"><label class="form-label" for="er_prof">Replace front photo <span class="eavm-opt">Optional</span></label><input id="er_prof" type="file" name="profile" accept="image/*" class="form-control"><small class="eavm-hint">Outside / front-door view — the thumbnail in Rooms and on guest cards.<?php if(!empty($edit['profile_image'])): ?> <a href="../<?php echo esc($edit['profile_image']); ?>" target="_blank" rel="noopener" data-img-pop data-img-caption="Current front photo">Current front photo</a><?php endif; ?></small></div>
-    <div class="eavm-field span-6 eavm-field--file"><label class="form-label" for="er_cover">Replace cover <span class="eavm-opt">Optional</span></label><input id="er_cover" type="file" name="cover" accept="image/*" class="form-control"><small class="eavm-hint">jpg / png / webp, up to 50MB.</small></div>
-    <div class="eavm-field span-12 eavm-field--file"><label class="form-label" for="er_gal">Add gallery photos</label><input id="er_gal" type="file" name="gallery[]" accept="image/*" class="form-control" multiple <?php echo count($editGallery)>=8?'disabled':''; ?>><small class="eavm-hint"><?php echo count($editGallery); ?> of 8 photos used<?php echo count($editGallery)>=8?' — remove one below to add more.':'.'; ?> Each up to 50MB.</small></div>
-    <div class="eavm-field span-6"><label class="form-label" for="er_gal_area">Area for new gallery photos</label><select id="er_gal_area" name="gallery_area" class="form-select"><?php foreach(room_area_options() as $ak=>$av): ?><option value="<?php echo esc($ak); ?>"><?php echo esc($av); ?></option><?php endforeach; ?></select><small class="eavm-hint">Used by the Room tour section on the guest page.</small></div>
-  </div>
-  <?php if($editGallery): ?>
-  <div class="eavm-field span-12 mt-3"><label class="form-label">Current gallery <span class="eavm-opt">Tick to remove</span></label>
-    <div class="eavm-gallery">
-      <?php foreach($editGallery as $gi): $ga=room_photo_area($gi); ?>
-      <div class="eavm-thumb">
-        <img src="../<?php echo esc($gi['path']); ?>" alt="" loading="lazy" decoding="async">
-        <label class="eavm-thumb__check"><input class="form-check-input" type="checkbox" name="remove_images[]" value="<?php echo (int)$gi['id']; ?>"> Remove</label>
-        <select class="form-select form-select-sm eavm-thumb__area" name="area[<?php echo (int)$gi['id']; ?>]" aria-label="Photo area">
-          <?php foreach(room_area_options() as $ak=>$av): ?><option value="<?php echo esc($ak); ?>" <?php echo $ga===$ak?'selected':''; ?>><?php echo esc($av); ?></option><?php endforeach; ?>
-        </select>
-      </div>
-      <?php endforeach; ?>
+<form method="post" action="rooms.php<?php echo $isEdit?'?edit='.(int)$record['id']:''; ?>" enctype="multipart/form-data" class="eavm-form room-editor" data-max-files="<?php echo $roomLimits['files']; ?>" data-max-post="<?php echo $roomLimits['post']; ?>" data-max-file="<?php echo $roomLimits['file']; ?>">
+<div class="modal-body eavm-body">
+<input type="hidden" name="action" value="<?php echo $mode; ?>"><?php if($isEdit): ?><input type="hidden" name="id" value="<?php echo (int)$record['id']; ?>"><?php endif; ?>
+<input type="hidden" name="upload_enhanced" value="">
+<?php foreach(room_save_file_fields() as $field): ?><input type="hidden" name="upload_expected[<?php echo $field; ?>]" value="0"><?php endforeach; ?>
+<?php if($retry): ?><p class="re-error" role="alert"><?php echo esc($msg); ?></p><?php endif; ?>
+<p class="re-error" data-editor-error role="alert" hidden></p>
+<section class="eavm-sec"><div class="eavm-sec__head"><h6 class="eavm-sec__title">Unit details</h6></div><div class="eavm-grid">
+  <div class="eavm-field span-12"><label class="form-label" for="<?php echo $prefix; ?>_name">Room name</label><input id="<?php echo $prefix; ?>_name" name="room_name" class="form-control" required minlength="2" maxlength="100" value="<?php echo esc($val('room_name')); ?>"></div>
+  <div class="eavm-field span-6"><label class="form-label" for="<?php echo $prefix; ?>_color">Colour</label><input id="<?php echo $prefix; ?>_color" name="color" class="form-control" maxlength="50" value="<?php echo esc($val('color')); ?>"></div>
+  <div class="eavm-field span-6"><label class="form-label" for="<?php echo $prefix; ?>_cap">Capacity</label><input id="<?php echo $prefix; ?>_cap" type="number" name="capacity" class="form-control" required min="1" max="20" value="<?php echo esc($val('capacity','10')); ?>"></div>
+  <div class="eavm-field span-6"><label class="form-label" for="<?php echo $prefix; ?>_price">Price per night</label><input id="<?php echo $prefix; ?>_price" type="number" name="price" class="form-control" required min="0" max="99999999.99" step="0.01" value="<?php echo esc($val('price',$record['price_per_night']??'3000')); ?>"></div>
+  <div class="eavm-field span-6"><label class="form-label" for="<?php echo $prefix; ?>_bed">Bed type</label><input id="<?php echo $prefix; ?>_bed" name="bed_type" class="form-control" maxlength="120" value="<?php echo esc($val('bed_type')); ?>"></div>
+  <div class="eavm-field span-12"><label class="form-label" for="<?php echo $prefix; ?>_desc">Description</label><textarea id="<?php echo $prefix; ?>_desc" name="description" class="form-control" rows="3"><?php echo esc($val('description')); ?></textarea></div>
+  <div class="eavm-field span-12"><h6 class="form-label">Amenities</h6><p class="eavm-hint">Write each bullet and choose its icon. Editing the wording never changes the icon.</p>
+    <div data-amenity-rows>
+    <?php foreach($entries as $i=>$entry): ?><div class="re-amenity" data-amenity-row <?php echo !empty($entry['blank'])?'data-amenity-placeholder':''; ?>>
+      <span data-amenity-preview><?php echo $amenityCatalog[$entry['icon']]['svg']; ?></span>
+      <label>Amenity text<input name="amenity_label[]" class="form-control" value="<?php echo esc($entry['label']); ?>"></label>
+      <label>Bullet icon<select name="amenity_icon[]" class="form-select"><?php foreach($amenityCatalog as $key=>$item): ?><option value="<?php echo esc($key); ?>" <?php echo $entry['icon']===$key?'selected':''; ?>><?php echo esc($item['label']); ?></option><?php endforeach; ?></select></label>
+      <button type="button" class="btn btn-sm btn-outline-secondary re-js" data-amenity-remove>Remove</button>
+    </div><?php endforeach; ?>
     </div>
+    <div class="re-amenity-tools re-js"><label for="<?php echo $prefix; ?>_preset">Amenity preset</label><select id="<?php echo $prefix; ?>_preset" class="form-select" data-amenity-preset><option value="">Custom amenity</option><?php foreach($amenityCatalog as $key=>$item): ?><option value="<?php echo esc($key); ?>"><?php echo esc($item['label']); ?></option><?php endforeach; ?></select><button type="button" class="btn btn-outline-secondary" data-amenity-add>Add amenity</button></div>
+    <noscript><p class="eavm-hint">Use the three blank rows to add amenities. Clear a label to remove its bullet.</p></noscript>
   </div>
-  <?php endif; ?>
-</section>
-<section class="eavm-sec">
-  <div class="eavm-sec__head"><h6 class="eavm-sec__title">Description &amp; amenities</h6><p class="eavm-sec__hint">Plain-language details guests will read on the site.</p></div>
-  <div class="eavm-grid">
-    <div class="eavm-field span-12"><label class="form-label" for="er_desc">Description</label><textarea id="er_desc" name="description" class="form-control" rows="2"><?php echo esc($edit['description']); ?></textarea></div>
-    <div class="eavm-field span-6"><label class="form-label" for="er_amen">Amenities</label><textarea id="er_amen" name="amenities" class="form-control" rows="5"><?php echo esc($edit['amenities']??''); ?></textarea><small class="eavm-hint">One per line. Guests see each as a bullet with a matching icon.</small></div>
-    <div class="eavm-field span-6"><label class="form-label" for="er_perk">Package note <span class="eavm-opt">Optional</span></label><input id="er_perk" name="perk_note" class="form-control" value="<?php echo esc($edit['perk_note']??''); ?>" placeholder="e.g. Includes a FREE 1-day scooter rental"><small class="eavm-hint">Shown as a highlighted note on the guest room page. Leave blank for none.</small></div>
+  <div class="eavm-field span-12"><label class="form-label" for="<?php echo $prefix; ?>_perk">Package note <span class="eavm-opt">Optional</span></label><textarea id="<?php echo $prefix; ?>_perk" name="perk_note" class="form-control" rows="2" maxlength="160"><?php echo esc($val('perk_note')); ?></textarea></div>
+</div></section>
+<section class="eavm-sec"><div class="eavm-sec__head"><h6 class="eavm-sec__title">Main photos</h6><p class="eavm-sec__hint">Front photo is shown first; the required cover is its fallback. Neither counts toward the gallery limit.</p></div>
+<div class="eavm-grid">
+<?php foreach(['profile'=>'Front photo','cover'=>'Fallback cover photo'] as $field=>$label): $current=$record[$field==='profile'?'profile_image':'image_urls']??''; ?>
+  <div class="eavm-field span-6 eavm-field--file re-main-photo" data-main-photo="<?php echo $field; ?>">
+    <label class="form-label" for="<?php echo $prefix.'_'.$field; ?>"><?php echo $label; ?></label>
+    <input id="<?php echo $prefix.'_'.$field; ?>" type="file" name="<?php echo $field; ?>" accept=".jpg,.jpeg,.png,.webp" class="form-control" data-current-image="<?php echo $current?'../'.esc($current):''; ?>" data-current-label="<?php echo esc($label); ?>" <?php echo $field==='cover'&&!$current?'required':''; ?>>
+    <?php if($current): ?><noscript><a class="re-photo-view" href="../<?php echo esc($current); ?>"><img src="../<?php echo esc($current); ?>" alt="Current saved <?php echo esc(strtolower($label)); ?>" loading="lazy"></a></noscript><?php endif; ?>
+    <small class="eavm-hint"><?php echo $field==='profile'?'Optional front / outside view. Leave empty to keep the saved photo.':'Required fallback. Leave empty to keep the saved cover; it cannot be removed.'; ?></small>
+    <?php if($field==='profile'&&$current): ?><label class="re-remove"><input type="checkbox" name="remove_profile" value="1" <?php echo ($posted['remove_profile']??'')==='1'?'checked':''; ?>> <span data-remove-text>Remove saved front on Save (uncheck to undo)</span></label><p class="eavm-hint" data-front-pending hidden>Saved front will be removed on Save. A newly selected front replaces it; otherwise the cover is used.</p><?php endif; ?>
   </div>
+<?php endforeach; ?>
+</div></section>
+<section class="eavm-sec"><div class="eavm-sec__head"><h6 class="eavm-sec__title">Room gallery <span class="re-total" data-gallery-total aria-live="polite"><?php echo array_sum($areaCounts); ?> of 20</span></h6><p class="eavm-sec__hint">Four photos per area. Removals and moves only take effect when you save.</p></div>
+<p class="re-limits">A room stores 20 gallery photos. New files per save: maximum <?php echo $roomLimits['files']; ?> including front and cover; save main photos, then gallery if adding 22. JPG / PNG / WebP, up to <?php echo round($roomLimits['file']/1048576,1); ?> MB each; total request limit <?php echo $roomLimits['post']?round($roomLimits['post']/1048576,1).' MB':'unlimited'; ?> (including form data).</p>
+<div class="re-tabs re-js" data-gallery-tabs aria-label="Gallery areas">
+<?php foreach(room_save_areas() as $area): ?><button type="button" id="<?php echo $prefix.'_tab_'.$area; ?>" data-gallery-tab="<?php echo $area; ?>" aria-controls="<?php echo $prefix.'_panel_'.$area; ?>"><?php echo esc(room_area_label($area)); ?> <span data-area-count="<?php echo $area; ?>"><?php echo $areaCounts[$area]; ?> of 4</span></button><?php endforeach; ?>
+</div>
+<?php foreach(room_save_areas() as $area): ?>
+<section class="re-area" id="<?php echo $prefix.'_panel_'.$area; ?>" data-gallery-panel="<?php echo $area; ?>" aria-labelledby="<?php echo $prefix.'_heading_'.$area; ?>">
+<h6 class="serif" id="<?php echo $prefix.'_heading_'.$area; ?>"><?php echo esc(room_area_label($area)); ?></h6>
+<div class="re-saved-grid" data-saved-area="<?php echo $area; ?>">
+<?php foreach($savedGallery as $gi): if(room_photo_area($gi)!==$area) continue; $photoId=(int)$gi['id']; $move=$moves[$photoId]??$area; if(!is_string($move)||!in_array($move,room_save_areas(),true)) $move=$area; ?>
+<article class="re-saved-photo" data-saved-photo data-original-area="<?php echo $area; ?>">
+  <button type="button" class="re-photo-view" data-upload-view="../<?php echo esc($gi['path']); ?>" data-upload-caption="<?php echo esc(room_area_label($area).' · photo #'.$photoId); ?>" aria-label="Enlarge saved photo <?php echo $photoId; ?>"><img src="../<?php echo esc($gi['path']); ?>" alt="<?php echo esc(room_area_label($area)); ?> photo <?php echo $photoId; ?>" loading="lazy"></button>
+  <label class="re-remove"><input type="checkbox" name="remove_images[]" value="<?php echo $photoId; ?>" <?php echo in_array((string)$photoId,$removed,true)?'checked':''; ?>> <span data-remove-text>Remove on Save (uncheck to undo)</span></label>
+  <label>Photo area<select class="form-select form-select-sm" name="area[<?php echo $photoId; ?>]" data-photo-area><?php foreach(room_save_areas() as $key): ?><option value="<?php echo $key; ?>" <?php echo $move===$key?'selected':''; ?>><?php echo esc(room_area_label($key)); ?></option><?php endforeach; ?></select></label>
+</article>
+<?php endforeach; ?>
+</div>
+<label class="form-label" for="<?php echo $prefix.'_gallery_'.$area; ?>">Add <?php echo esc(strtolower(room_area_label($area))); ?> photos</label>
+<input id="<?php echo $prefix.'_gallery_'.$area; ?>" type="file" name="gallery_<?php echo $area; ?>[]" data-upload-area="<?php echo $area; ?>" class="form-control" accept=".jpg,.jpeg,.png,.webp" multiple>
 </section>
-</div><div class="modal-footer eavm-foot">
-  <p class="eavm-foot__note">Changes go live on the guest site immediately.</p>
-  <div class="eavm-actions"><a href="rooms.php" class="btn btn-secondary">Cancel</a><button class="btn btn-ocean">Save changes</button></div>
-</div></form>
-</div></div></div>
-<?php endif; ?>
+<?php endforeach; ?>
+<noscript><p class="eavm-hint">All five areas are shown. Select fewer than <?php echo $roomLimits['files']; ?> new files per save without JavaScript so the server can rule out truncated uploads.</p></noscript>
+</section>
+</div><div class="modal-footer eavm-foot"><p class="eavm-foot__note"><?php echo $isEdit?'All changes are saved together.':'New rooms start as Pending until approved.'; ?></p><div class="eavm-actions"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-ocean"><?php echo $isEdit?'Save changes':'Submit for approval'; ?></button></div></div>
+<input type="hidden" name="room_form_end" value="1">
+</form></div></div></div>
+<?php endforeach; ?>
+<script type="application/json" id="roomAmenityCatalog"><?php echo json_encode($amenityCatalog,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_UNESCAPED_UNICODE); ?></script>
 <div class="ad-card glass book-table rooms-grid"><div class="table-responsive"><table class="table table-sm align-middle book-table">
 <thead><tr><th class="c-no">Room Number</th><th class="c-cover">Cover</th><th class="c-name">Room Name</th><th>Details</th><th>Capacity</th><th>Price</th><th>Status</th><th>Actions</th></tr></thead>
 <tbody>
@@ -361,22 +287,26 @@ Free Wi-Fi</textarea><small class="eavm-hint">One per line. Guests see each as a
 <div class="modal fade" id="rd<?php echo $r['id']; ?>" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
 <div class="modal-header"><h5 class="modal-title serif"><?php echo esc($r['room_name']); ?></h5><button class="btn-close" data-bs-dismiss="modal" type="button"></button></div>
 <div class="modal-body">
-<img src="../<?php echo esc(room_cover($r)); ?>" alt="cover" style="width:100%;max-height:260px;object-fit:cover;border-radius:12px" loading="lazy" decoding="async">
-<div class="d-flex flex-wrap gap-2 my-3">
-<span class="room-state <?php echo ($r['status']??'pending')==='active'?'on':'off'; ?>"><?php echo ($r['status']??'pending')==='active'?'This Room is Activated':'This Room is not activated'; ?></span>
-<span class="nights-chip"><?php echo (int)$r['active_n']; ?> active booking<?php echo (int)$r['active_n']===1?'':'s'; ?></span>
-<span class="nights-chip"><?php echo count($gals[$r['id']]??[]); ?> gallery photo<?php echo count($gals[$r['id']]??[])===1?'':'s'; ?></span>
-</div>
+<button type="button" class="re-photo-view re-detail-cover" data-upload-view="../<?php echo esc(room_cover($r)); ?>" data-upload-caption="<?php echo esc($r['room_name'].' · main photo'); ?>" aria-label="Enlarge main room photo"><img src="../<?php echo esc(room_cover($r)); ?>" alt="<?php echo esc($r['room_name']); ?> main photo" loading="lazy" decoding="async"></button>
+<h6 class="serif mt-3">Important info</h6>
 <table class="spec-table mb-3"><tr><td><b>Price</b></td><td><?php echo peso($r['price_per_night']); ?> / night</td></tr>
 <tr><td><b>Capacity</b></td><td>Up to <?php echo (int)$r['capacity']; ?> guests</td></tr>
 <tr><td><b>Bed</b></td><td><?php echo esc(room_bed_label($r)); ?></td></tr>
-<tr><td><b>Color</b></td><td><?php echo esc($r['color']); ?></td></tr>
 <tr><td><b>Check-in / out</b></td><td>From <?php echo esc(policy_check_in()); ?> · by <?php echo esc(policy_check_out()); ?></td></tr>
-<tr><td><b>Created</b></td><td><small class="text-muted"><?php echo esc(fmt_dt($r['created_at'])); ?></small></td></tr></table>
-<p><?php echo esc($r['description']); ?></p>
-<?php $ma=room_amenities($r); if($ma): ?><h6 class="serif">Amenities</h6><ul class="mb-3"><?php foreach($ma as $a): ?><li><?php echo room_amenity_icon($a); ?> <?php echo esc($a); ?></li><?php endforeach; ?></ul><?php endif; ?>
-<?php if(trim($r['perk_note']??'')!==''): ?><div class="alert alert-warning py-2">🎁 <?php echo esc($r['perk_note']); ?></div><?php endif; ?>
-<?php $rg=$gals[$r['id']]??[]; if($rg): ?><h6 class="serif">Gallery</h6><div class="row g-1 gallery mb-2"><?php foreach(array_slice($rg,0,8) as $p): ?><div class="col-4"><a href="../<?php echo esc($p); ?>" target="_blank" rel="noopener" data-img-pop data-img-caption="<?php echo esc($r['room_name']); ?> · gallery photo"><img src="../<?php echo esc($p); ?>" alt="room photo" loading="lazy" decoding="async"></a></div><?php endforeach; ?></div><?php endif; ?>
+<tr><td><b>Status</b></td><td><span class="room-state <?php echo ($r['status']??'pending')==='active'?'on':'off'; ?>"><?php echo ($r['status']??'pending')==='active'?'This Room is Activated':'This Room is not activated'; ?></span></td></tr>
+<tr><td><b>Colour</b></td><td><?php echo esc($r['color']); ?></td></tr>
+<tr><td><b>Created</b></td><td><?php echo esc(fmt_dt($r['created_at'])); ?></td></tr></table>
+<h6 class="serif">Description</h6><p class="re-description"><?php echo esc($r['description']?:'No description yet.'); ?></p>
+<h6 class="serif">Amenities</h6>
+<?php $ma=room_amenity_entries($r); if($ma): ?><ul class="re-detail-amenities"><?php foreach($ma as $a): ?><li><?php echo room_amenity_icon($a['label'],$a['icon']); ?> <span><?php echo esc($a['label']); ?></span></li><?php endforeach; ?></ul><?php else: ?><p class="text-muted">No amenities listed yet.</p><?php endif; ?>
+<?php if(trim($r['perk_note']??'')!==''): ?><div class="alert alert-warning py-2"><?php echo room_amenity_icon($r['perk_note']); ?> <?php echo esc($r['perk_note']); ?></div><?php endif; ?>
+<h6 class="serif">Room tour</h6><p class="eavm-hint"><?php echo count($gals[$r['id']]??[]); ?> saved gallery photos, excluding main photos.</p>
+<?php foreach(room_media_groups($conn,$r) as $area=>$photos): ?>
+<section class="re-detail-area"><h6 class="serif"><?php echo esc(room_area_label($area)); ?></h6><div class="re-detail-gallery">
+<?php foreach($photos as $photo): ?><button type="button" class="re-photo-view" data-upload-view="../<?php echo esc($photo['path']); ?>" data-upload-caption="<?php echo esc($r['room_name'].' · '.room_area_label($area)); ?>" aria-label="Enlarge <?php echo esc(room_area_label($area)); ?> photo"><img src="../<?php echo esc($photo['path']); ?>" alt="<?php echo esc(room_area_label($area)); ?>" loading="lazy" decoding="async"></button><?php endforeach; ?>
+<?php if(!$photos): ?><p class="re-empty">Photos are coming soon.</p><?php endif; ?>
+</div></section>
+<?php endforeach; ?>
 </div>
 <div class="modal-footer"><a href="?edit=<?php echo $r['id']; ?>" class="btn btn-secondary">Edit</a><a href="../room-details.php?id=<?php echo $r['id']; ?>" target="_blank" class="btn btn-ocean">View guest page</a><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Close</button></div>
 </div></div></div>
@@ -424,4 +354,5 @@ Free Wi-Fi</textarea><small class="eavm-hint">One per line. Guests see each as a
 </div>
 <div class="modal-footer d-flex justify-content-between"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Close</button><a class="btn btn-ocean" href="bookings.php">Open booking dashboard</a></div>
 </div></div></div>
+<script src="../assets/js/room-editor.js?v=20261207j"></script>
 <?php admin_shell_close(); ?>

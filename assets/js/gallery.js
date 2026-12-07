@@ -2,7 +2,8 @@
 (function () {
   'use strict';
 
-  var links = Array.prototype.slice.call(document.querySelectorAll('[data-photo]'));
+  var allLinks = Array.prototype.slice.call(document.querySelectorAll('[data-photo]'));
+  var links = allLinks;
   var box = document.getElementById('photoLightbox');
   if (!links.length || !box) return;
 
@@ -47,7 +48,13 @@
 
   function open(i, trigger) {
     lastFocus = trigger || document.activeElement;
-    paint(i, true);
+    var target = allLinks[i], group = target.getAttribute('data-gallery') || '';
+    var seen = {};
+    links = allLinks.filter(function (el) {
+      if ((el.getAttribute('data-gallery') || '') !== group || seen[el.href]) return false;
+      seen[el.href] = true; return true;
+    });
+    paint(links.findIndex(function (el) { return el.href === target.href; }), true);
     box.classList.add('is-open');
     box.setAttribute('aria-hidden', 'false');
     var scrollbar = window.innerWidth - document.documentElement.clientWidth;
@@ -96,9 +103,9 @@
     if (e.key === 'Escape') {
       close();
     } else if (e.key === 'ArrowLeft') {
-      go(-1);
+      e.preventDefault(); go(-1);
     } else if (e.key === 'ArrowRight') {
-      go(1);
+      e.preventDefault(); go(1);
     } else if (e.key === 'Tab') {
       var focusable = [btnClose, btnPrev, btnNext];
       var current = focusable.indexOf(document.activeElement);

@@ -39,6 +39,7 @@ function image_store($file, $relDir, $prefix, &$err, $maxSide = 2000, $quality =
         @unlink($abs); $err = 'That file is not a valid JPG, PNG or WebP image.'; return null;
     }
     $abs = image_shrink($abs, $ext, $maxSide, $quality);
+    if ($abs === null) { $err = 'Could not process the image. Please select it again and retry.'; return null; }
     return $relDir . '/' . basename($abs);
 }
 
@@ -64,7 +65,11 @@ function image_shrink($abs, $ext, $maxSide, $quality) {
     $out = preg_replace('/\.[a-z]+$/i', '.jpg', $abs);
     $ok = @imagejpeg($dst, $out, $quality);
     imagedestroy($src); imagedestroy($dst);
-    if (!$ok) { @unlink($out); return $abs; }
+    if (!$ok) {
+        @unlink($out);
+        if ($out !== $abs) @unlink($abs);
+        return null;
+    }
     if ($out !== $abs) @unlink($abs);
     return $out;
 }

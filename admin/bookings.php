@@ -45,9 +45,16 @@ if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['record_payment'])){
     if(!$msg && !$proof && empty($b['proof_image']) && in_array($method,['GCash','Maya','Bank'],true)){
       $msg='Attach the GCash/Maya/Bank proof before verifying this payment.';
     }
+    if(!$msg && (!isset($_POST['expected_paid']) || !is_numeric($_POST['expected_paid']) || (float)$_POST['expected_paid'] < 0)) $msg='Refresh the booking list before recording a payment.';
     if(!$msg){
-      $res=money_record_payment($conn,$id,$amount,$method,$ref,$proof,$note,$actor);
-      if($res['ok']){ flash($res['msg']); header('Location: bookings.php'); exit; }
+      $res=money_record_payment($conn,$id,$amount,$method,$ref,$proof,$note,$actor,null,(float)$_POST['expected_paid']);
+      if($res['ok']){
+        $receiptBooking=$res['booking'];
+        $receiptBooking['room_name']=$conn->query('SELECT room_name FROM rooms WHERE id='.(int)$receiptBooking['room_id'])->fetch_assoc()['room_name'];
+        $sent=booking_receipt_mail($receiptBooking,$res['applied'],$method);
+        flash($res['msg'].($sent ? ' Payment receipt submitted for email delivery.' : ' The payment receipt email could not be sent; use Open receipt to share a copy.'));
+        header('Location: bookings.php'); exit;
+      }
       $msg=$res['msg'];
     }
   }
@@ -112,8 +119,11 @@ if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['new_booking'])){
       $conn->commit();
       alert_new_booking($conn, $bid, 'walk-in');
       $res=money_record_payment($conn,$bid,$payNow,$pm,null,$proof,'Walk-in payment received and verified.',$actor);
-      // Open the desk receipt right away — the same folio guests get (v0.23.7).
-      if($res['ok']){ header('Location: ../booking-success.php?id='.$bid); exit; }
+      if($res['ok']){
+        $receiptBooking=$res['booking']; $receiptBooking['room_name']=$rm['room_name'];
+        $_SESSION['booking_mail_sent'][$bid] = booking_receipt_mail($receiptBooking,$res['applied'],$pm) ? 'sent' : 'failed';
+        header('Location: ../booking-success.php?id='.$bid); exit;
+      }
       flash('Walk-in booking created, but the payment could not be recorded: '.$res['msg'],'error');
       header('Location: bookings.php'); exit;
     }
@@ -289,6 +299,7 @@ foreach($chips as $v=>$lbl): $cnt=$v==='all'?$kTot:($v==='verify'?$kVerify:($kMa
 <?php if(!$rows): ?><tr><td colspan="9" class="empty-cell"><div class="empty-state"><svg class="empty-ic"><use href="#i-book"/></svg><b>No bookings match</b><span>Try a different status, room, or search term.</span><a href="bookings.php">Clear filters</a></div></td></tr><?php endif; ?>
 <?php foreach($rows as $b): $nn=nights_between($b['check_in'],$b['check_out']);
   $balance=money_balance($b); $verified=money_is_verified($b); $holdTxt=money_hold_text($b);
+  $paymentSummary=booking_payment_summary($b); $pending=$paymentSummary['pending'];
   $clientNo='Client-'.str_pad((string)$b['id'],3,'0',STR_PAD_LEFT);
   $ptLabel=$b['payment_type']==='Advance' ? 'Reservation fee' : 'Full payment';
   $payCls=$b['payment_status']==='Fully Paid'?'ok':($b['payment_status']==='Part Paid'?'part':'unpaid'); ?>
@@ -297,14 +308,14 @@ foreach($chips as $v=>$lbl): $cnt=$v==='all'?$kTot:($v==='verify'?$kVerify:($kMa
 <td class="c-guest">
   <div class="guest-cell"><span class="guest-av"><?php echo esc(strtoupper(substr($b['guest_name'],0,1))); ?></span><div>
     <b><?php echo esc($b['guest_name']); ?></b>
-    <div class="pay-mini <?php echo $payCls; ?>"><?php echo esc($b['payment_status']); ?> | <?php echo esc($b['payment_method']); ?></div>
+    <div class="pay-mini <?php echo $payCls; ?>"><?php echo esc($pending ? 'Awaiting verification' : $b['payment_status']); ?> | <?php echo esc($b['payment_method']); ?></div>
     <small class="text-muted"><?php echo esc(ph_phone($b['phone']) ?: $b['phone']); ?></small>
   </div></div>
 </td>
 <td><?php echo esc($b['room_name']); ?></td>
 <td><span class="daterange"><?php echo fmt_d($b['check_in']); ?> - <?php echo fmt_d($b['check_out']); ?></span><br><span class="nights-chip"><?php echo $nn; ?> | Night<?php echo $nn===1?'':'s'; ?></span></td>
 <td><?php echo esc($ptLabel); ?></td>
-<td><b><?php echo peso($b['total_amount']); ?></b><?php if($balance>0): ?><br><small class="text-muted">Balance <?php echo peso($balance); ?></small><?php endif; ?></td>
+<td><b><?php echo peso($b['total_amount']); ?></b><br><small class="text-muted">Verified paid <?php echo peso($b['amount_paid']); ?></small><?php if($balance>0): ?><br><small class="text-muted"><?php echo $pending ? 'Unverified balance ' : 'Balance '; ?><?php echo peso($balance); ?></small><?php endif; ?></td>
 <td><?php if($b['proof_image']): ?><a href="../<?php echo esc($b['proof_image']); ?>" target="_blank" rel="noopener" data-img-pop data-img-caption="Proof of payment · <?php echo esc($b['guest_name']); ?>" class="proof-thumb"><img src="../<?php echo esc($b['proof_image']); ?>" alt="proof" loading="lazy" decoding="async"></a><?php else: ?><small class="text-muted">No proof yet</small><?php endif; ?></td>
 <td><?php echo status_badge($b['booking_status']); ?>
   <?php if(!$verified && $b['booking_status']==='Confirmed'): ?><br><?php echo status_badge('Awaiting verification'); ?>
@@ -347,12 +358,14 @@ foreach($chips as $v=>$lbl): $cnt=$v==='all'?$kTot:($v==='verify'?$kVerify:($kMa
 <!-- Record / verify payment -->
 <div class="modal fade" id="pay<?php echo $b['id']; ?>" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
 <div class="modal-header"><h5 class="modal-title serif"><?php echo $verified?'Record payment':'Verify payment'; ?> — #<?php echo $b['id']; ?></h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
-<form method="post" enctype="multipart/form-data"><div class="modal-body">
+<form method="post" enctype="multipart/form-data" data-guard="1" data-guard-title="Record verified payment" data-guard-msg="Record only the amount actually received. A payment receipt will be emailed to the guest."><div class="modal-body">
 <input type="hidden" name="record_payment" value="<?php echo $b['id']; ?>">
-<p class="small text-muted"><?php echo esc($b['guest_name']); ?> · balance <b><?php echo peso($balance); ?></b> of <?php echo peso($b['total_amount']); ?>.
+<input type="hidden" name="expected_paid" value="<?php echo esc($b['amount_paid']); ?>">
+<p class="small text-muted"><?php echo esc($b['guest_name']); ?> · recorded balance <b><?php echo peso($balance); ?></b> of <?php echo peso($b['total_amount']); ?>.
+<?php if($pending): ?><br>Reservation fee <b><?php echo peso($paymentSummary['fee']); ?></b> is awaiting verification and is included in the total, not an extra charge. Expected balance on arrival: <b><?php echo peso($paymentSummary['expected_balance']); ?></b> once the reservation fee is verified.<?php endif; ?>
 <?php if(!$verified && !empty($b['hold_expires_at'])): ?><br>Dates are held until <b><?php echo fmt_dt($b['hold_expires_at']); ?></b>.<?php endif; ?></p>
 <div class="row g-2">
-<div class="col-md-6"><label class="form-label">Amount received</label><input type="number" name="amount" step="0.01" min="1" max="<?php echo $balance; ?>" value="<?php echo $balance; ?>" class="form-control" required></div>
+<div class="col-md-6"><label class="form-label">Amount received</label><input type="number" name="amount" step="0.01" min="1" max="<?php echo $balance; ?>" value="<?php echo $pending ? min($paymentSummary['fee'],$balance) : $balance; ?>" class="form-control" required></div>
 <div class="col-md-6"><label class="form-label">Method</label><select name="method" class="form-select"><?php foreach(['Cash','GCash','Maya','Bank'] as $m): ?><option <?php echo $b['payment_method']===$m?'selected':''; ?>><?php echo $m; ?></option><?php endforeach; ?></select></div>
 <div class="col-md-6"><label class="form-label">Reference no. <small class="text-muted">(optional for cash)</small></label><input name="reference" class="form-control" maxlength="100"></div>
 <div class="col-md-6"><label class="form-label">Proof <small class="text-muted">(digital requires one)</small></label><input type="file" name="proof" accept="image/*" class="form-control"></div>
@@ -392,9 +405,10 @@ foreach($chips as $v=>$lbl): $cnt=$v==='all'?$kTot:($v==='verify'?$kVerify:($kMa
 <div class="modal-header"><h5 class="modal-title serif">Booking #<?php echo $b['id']; ?></h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
 <div class="modal-body"><p><b><?php echo esc($b['guest_name']); ?></b> (<?php echo (int)$b['num_guests']; ?>) — <?php echo esc(ph_phone($b['phone']) ?: $b['phone']); ?><?php if(!empty($b['email'])): ?> · <a href="mailto:<?php echo esc($b['email']); ?>"><?php echo esc($b['email']); ?></a><?php endif; ?></p>
 <p><?php echo esc($b['room_name']); ?>: <?php echo esc($b['check_in']); ?> → <?php echo esc($b['check_out']); ?> (<?php echo $nn; ?> nights)</p>
-<p>Total <?php echo peso($b['total_amount']); ?> · reservation fee (non-refundable) <?php echo peso($b['reservation_fee']); ?> · paid <?php echo peso($b['amount_paid']); ?> · balance <?php echo peso($balance); ?></p>
+<p>Total <?php echo peso($b['total_amount']); ?> · reservation fee <?php echo peso($paymentSummary['fee']); ?> (included, non-refundable once paid) · verified paid <?php echo peso($b['amount_paid']); ?> · recorded balance <?php echo peso($balance); ?></p>
+<?php if($pending): ?><p class="small text-muted">Reservation fee awaiting verification. Expected balance on arrival: <b><?php echo peso($paymentSummary['expected_balance']); ?></b> once the reservation fee is verified. This estimate is not recorded as money received.</p><?php endif; ?>
 <p>Refundable if the guest cancels now: <b><?php echo peso(refundable_on_cancel($b['total_amount'],$b['amount_paid'],$b['reservation_fee'])); ?></b> (fee is never refunded)</p>
-<p><?php echo esc($ptLabel); ?> via <?php echo esc($b['payment_method']); ?> • <?php echo status_badge($b['payment_status']); ?> • <?php echo status_badge($b['booking_status']); ?><?php echo $verified?'':' '.status_badge('Awaiting verification'); ?></p>
+<p><?php echo esc($ptLabel); ?> via <?php echo esc($b['payment_method']); ?> • <?php echo status_badge($b['payment_status']); ?> • <?php echo status_badge($b['booking_status']); ?><?php echo $pending?' '.status_badge('Awaiting verification'):''; ?></p>
 <?php if($b['proof_image']): ?><img src="../<?php echo esc($b['proof_image']); ?>" class="w-100 mb-3" style="border-radius:8px" loading="lazy" decoding="async"><?php endif; ?>
 <h6 class="serif mt-3">History</h6>
 <div class="b-history">

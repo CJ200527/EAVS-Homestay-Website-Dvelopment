@@ -80,7 +80,10 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         if (!isset($_SESSION['booking_receipts']) || !is_array($_SESSION['booking_receipts'])) $_SESSION['booking_receipts'] = [];
         $_SESSION['booking_receipts'][$bid] = time();
         if (count($_SESSION['booking_receipts']) > 10) $_SESSION['booking_receipts'] = array_slice($_SESSION['booking_receipts'], -10, null, true);
+        $receiptBooking = $conn->query("SELECT * FROM bookings WHERE id=$bid")->fetch_assoc();
+        $receiptBooking['room_name'] = $room['room_name'];
         $conn->commit();
+        $_SESSION['booking_mail_sent'][$bid] = booking_receipt_mail($receiptBooking) ? 'sent' : 'failed';
         alert_new_booking($conn, $bid, 'guest');
         header("Location: booking-success.php?id=".$bid); exit;
       }
@@ -100,7 +103,7 @@ foreach($rooms as $r){
     'id'=>(int)$r['id'],'name'=>$r['room_name'],'price'=>(float)$r['price_per_night'],
     'price_fmt'=>peso($r['price_per_night']),'desc'=>$r['description'],'img'=>room_cover($r),
     'bed'=>room_bed_label($r),'cap'=>(int)$r['capacity'],
-    'amenities'=>room_amenities($r),'perk'=>trim((string)($r['perk_note']??'')),
+    'amenities'=>array_map(fn($a)=>['label'=>$a['label'],'svg'=>room_amenity_icon($a['label'],$a['icon'])],room_amenity_entries($r)),'perk'=>trim((string)($r['perk_note']??'')),
     'gallery'=>array_values(room_photos($conn,$r)),
   ];
 }
@@ -120,7 +123,7 @@ $selPriceFmt = $sel ? peso($sel['price_per_night']) : '—';
 $selCap = $sel ? (int)$sel['capacity'] : 0;
 $selBed = $sel ? room_bed_label($sel) : '—';
 $selPerk = $sel ? trim((string)($sel['perk_note'] ?? '')) : '';
-$selAmen = $sel ? room_amenities($sel) : [];
+$selAmen = $sel ? room_amenity_entries($sel) : [];
 $sumDates = $sumNights ? date('M j', strtotime($pref['check_in'])).' → '.date('M j', strtotime($pref['check_out'])) : 'Select dates';
 $sumNightsText = $sumNights ? $sumNights.' night'.($sumNights===1?'':'s') : '—';
 $sumGuestsText = $sumGuests.' guest'.($sumGuests===1?'':'s');
@@ -174,12 +177,12 @@ $sumTermsOk = $pref['agree']==='1';
         <div class="room-pick">
           <input class="room-pick__input" type="radio" name="room_id" id="room-<?php echo (int)$r['id']; ?>" value="<?php echo (int)$r['id']; ?>" <?php echo ((int)$r['id']===$selId)?'checked':''; ?>>
           <label class="room-pick__card" for="room-<?php echo (int)$r['id']; ?>">
-            <span class="room-pick__media"><img src="<?php echo esc(room_cover($r)); ?>" alt="<?php echo esc($r['room_name']); ?>" loading="lazy" decoding="async"></span>
+            <span class="room-pick__media"><?php if(room_cover($r)): ?><img src="<?php echo esc(room_cover($r)); ?>" alt="<?php echo esc($r['room_name']); ?>" loading="lazy" decoding="async"><?php else: ?><span class="room-photo-empty">Photo coming soon</span><?php endif; ?></span>
             <span class="room-pick__body">
               <span class="room-pick__name"><?php echo esc($r['room_name']); ?></span>
               <span class="room-pick__meta">Up to <?php echo (int)$r['capacity']; ?> guests · <?php echo esc(room_bed_label($r)); ?></span>
               <span class="room-pick__price"><b><?php echo peso($r['price_per_night']); ?></b> /night</span>
-              <?php if($pickPerk): ?><span class="room-pick__perk"><?php echo $pickScooter ? '🛵 ' : '🎁 '; ?><?php echo esc($pickPerk); ?></span><?php endif; ?>
+              <?php if($pickPerk): ?><span class="room-pick__perk"><?php echo room_amenity_icon($pickScooter ? 'Scooter' : 'Perk'); ?> <?php echo esc($pickPerk); ?></span><?php endif; ?>
             </span>
             <span class="room-pick__check" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></span>
           </label>
@@ -190,7 +193,7 @@ $sumTermsOk = $pref['agree']==='1';
         <?php if($sel): ?>
         <span class="fact-chip">Up to <?php echo $selCap; ?> guests</span>
         <span class="fact-chip"><?php echo esc($selBed); ?></span>
-        <?php foreach(array_slice($selAmen, 0, 4) as $a): ?><span class="fact-chip"><?php echo esc($a); ?></span><?php endforeach; ?>
+        <?php foreach($selAmen as $a): ?><span class="fact-chip"><?php echo room_amenity_icon($a['label'],$a['icon']); ?> <?php echo esc($a['label']); ?></span><?php endforeach; ?>
         <?php endif; ?>
       </div>
     </section>
@@ -297,6 +300,7 @@ $sumTermsOk = $pref['agree']==='1';
           <img class="proof-preview" id="proofPreview" alt="Payment proof preview" hidden>
           <button type="button" class="proof-remove" id="proofRemove" aria-label="Remove the attached proof" title="Remove the attached proof" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
         </label>
+        <button type="button" class="proof-enlarge" id="proofEnlarge" hidden>Enlarge selected proof</button>
       </div>
 
       <div class="terms-box">
@@ -321,7 +325,8 @@ $sumTermsOk = $pref['agree']==='1';
   <aside class="booking-summary" data-motion aria-label="Booking summary">
     <div class="booking-summary__card">
       <div class="booking-summary__media">
-        <img id="summaryRoomImg" src="<?php echo $sel ? esc(room_cover($sel)) : esc($preloadImage); ?>" alt="">
+        <img id="summaryRoomImg" <?php echo $sel && room_cover($sel) ? 'src="'.esc(room_cover($sel)).'"' : 'hidden'; ?> alt="<?php echo $sel ? esc($sel['room_name']) : ''; ?>">
+        <span id="summaryRoomEmpty" class="room-photo-empty" <?php echo $sel && room_cover($sel) ? 'hidden' : ''; ?>>Photo coming soon</span>
         <span class="booking-summary__badge" id="summaryRoomPerk" <?php echo $selPerk ? '' : 'hidden'; ?>><?php echo esc($selPerk); ?></span>
       </div>
       <div class="booking-summary__body">
@@ -391,8 +396,11 @@ function nightsBetween(){
 }
 function paintRoom(){
   const r = selRoom(); if(!r) return;
-  byId('summaryRoomImg').src = r.img;
-  byId('summaryRoomImg').alt = r.name;
+  const image = byId('summaryRoomImg');
+  image.hidden = !r.img;
+  if(r.img) image.src = r.img; else image.removeAttribute('src');
+  image.alt = r.name;
+  byId('summaryRoomEmpty').hidden = !!r.img;
   byId('summaryRoomName').textContent = r.name;
   byId('summaryRoomMeta').textContent = `Up to ${r.cap} guests · ${r.bed}`;
   const perk = byId('summaryRoomPerk');
@@ -400,8 +408,9 @@ function paintRoom(){
   else { perk.hidden = true; perk.textContent = ''; }
   const facts = byId('roomFacts');
   if(facts){
-    const chips = [`Up to ${r.cap} guests`, r.bed].concat((r.amenities || []).slice(0, 4));
-    facts.innerHTML = chips.map(t => `<span class="fact-chip">${escJS(t)}</span>`).join('');
+    const chips = [`Up to ${r.cap} guests`, r.bed];
+    facts.innerHTML = chips.map(t => `<span class="fact-chip">${escJS(t)}</span>`).join('')
+      + (r.amenities || []).map(a => `<span class="fact-chip">${a.svg} ${escJS(a.label)}</span>`).join('');
   }
   // Guest count can never exceed the selected room's capacity.
   const g = byId('num_guests');
@@ -457,6 +466,7 @@ function showProof(file){
   const preview = byId('proofPreview'), name = byId('proofName'), drop = byId('proofDrop'), rm = byId('proofRemove');
   if(proofUrl){ URL.revokeObjectURL(proofUrl); proofUrl = ''; }
   if(rm) rm.hidden = !file;
+  byId('proofEnlarge').hidden = !file;
   if(!file){ preview.hidden = true; preview.removeAttribute('src'); name.textContent = ''; drop.classList.remove('has-file'); return; }
   name.textContent = file.name + ' · ' + (file.size / 1048576).toFixed(1) + ' MB';
   if(file.type && file.type.indexOf('image/') === 0){
@@ -542,6 +552,13 @@ document.querySelectorAll('.step-btn').forEach(btn => {
 });
 document.querySelectorAll('input[name="payment_method"]').forEach(el => el.addEventListener('change', () => { syncProof(); paintSummary(); }));
 byId('proofInput').addEventListener('change', function(){ showProof(this.files[0]); });
+byId('proofEnlarge').addEventListener('click', function(){
+  if(proofUrl && window.EAVPreview) window.EAVPreview(proofUrl, byId('proofName').textContent, this);
+});
+byId('proofPreview').addEventListener('click', function(e){
+  e.preventDefault(); e.stopPropagation(); byId('proofEnlarge').click();
+});
+window.addEventListener('pagehide', function(e){ if(!e.persisted && proofUrl) URL.revokeObjectURL(proofUrl); });
 byId('proofRemove').addEventListener('click', function(e){
   e.preventDefault(); e.stopPropagation();
   byId('proofInput').value = '';

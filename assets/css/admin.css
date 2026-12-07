@@ -2,6 +2,7 @@
 html{touch-action:pan-x pan-y;}
 body{background:#f6fafd;color:var(--ink);font-family:'Segoe UI',Arial,sans-serif;}
 .serif{font-family:Georgia,'Times New Roman',serif;}
+body.theme-paper .amenity-icon{display:inline-block;width:1.1em;height:1.1em;vertical-align:-.15em;flex-shrink:0;color:var(--ocean);}
 .ad-side{position:fixed;inset:0 auto 0 0;width:230px;background:linear-gradient(180deg,var(--ocean),#07355a);color:#fff;padding:1.2rem .9rem;z-index:100;}
 .ad-side{display:flex;flex-direction:column;}
 .ad-side .ad-brand{color:#fff;font-size:1.3rem;text-decoration:none;display:flex;align-items:center;gap:.5rem;margin-bottom:1rem;}

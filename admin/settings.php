@@ -274,7 +274,7 @@ admin_strip('Settings', 'Your account, the homestay and how bookings behave', ''
             <span class="set-help">JPG, PNG or WebP up to 50 MB. It is shrunk automatically. Click the photo or the button to browse.</span>
           </span>
           </label>
-          <input id="photoInput" type="file" name="photo" accept="image/jpeg,image/png,image/webp" class="set-file">
+          <input id="photoInput" type="file" name="photo" accept="image/jpeg,image/png,image/webp" class="set-file" data-current-image="<?php echo $photoPath ? '../'.esc($photoPath) : ''; ?>" data-remove-current="remove_photo">
         </div>
         <?php if ($photoPath): ?><label class="form-check set-check set-check-remove"><input class="form-check-input" type="checkbox" name="remove_photo" value="1"> Remove my current photo</label><?php endif; ?>
         <div class="set-grid">
@@ -502,17 +502,6 @@ admin_strip('Settings', 'Your account, the homestay and how bookings behave', ''
 </div>
 <script>
 (function(){
-  var f = document.getElementById('photoInput');
-  if (f) f.addEventListener('change', function () {
-    var file = f.files && f.files[0];
-    if (!file) return;
-    var img = document.getElementById('avatarPrev');
-    var init = document.getElementById('avatarInitial');
-    if (!img) return;
-    img.src = URL.createObjectURL(file);
-    img.hidden = false;
-    if (init) init.style.display = 'none';
-  });
   function score(p){
     if(p==='')return null;
     var cat=(/[A-Z]/.test(p)?1:0)+(/[a-z]/.test(p)?1:0)+(/\d/.test(p)?1:0)+(/[^A-Za-z0-9]/.test(p)?1:0);

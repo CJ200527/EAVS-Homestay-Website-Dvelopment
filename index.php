@@ -7,22 +7,8 @@ $nRooms = count($siteRooms);
 $minPrice = $siteRooms ? min(array_map(fn($r)=>(float)$r['price_per_night'], $siteRooms)) : 0;
 $totalCap = array_sum(array_map(fn($r)=>(int)$r['capacity'], $siteRooms));
 $priceCount = $minPrice ? ($minPrice >= 1000 ? round($minPrice / 1000, 1) : round($minPrice)) : 0;
-$scooterRoom = null;
-foreach($siteRooms as $sr){ if(stripos($sr['perk_note']??'','scooter')!==false){ $scooterRoom=$sr; break; } }
-$landingPhotos = [
-  ['src'=>'assets/images/outside/Eavs Homestay Outside View angle 1.jpg',
-   'caption'=>'The blue-roof bungalow','sub'=>'Oceanfront lawn, Catohugan','class'=>'photo-tile--feature','pos'=>'center 58%'],
-  ['src'=>'assets/images/room2/Room 2 Master Bed angle 1.jpg',
-   'caption'=>'Room 2 · Bedroom','sub'=>'Wood bed and air-conditioning','class'=>'','pos'=>'center 55%'],
-  ['src'=>'assets/images/room2/Room 2 Master Bed with Dining Area Angle 1.jpg',
-   'caption'=>'Room 2 · Living area','sub'=>'Sofa, TV and cold water','class'=>'','pos'=>'center 50%'],
-  ['src'=>'assets/images/room1/Room 1 Dining Area angle 1.jpg',
-   'caption'=>'Room 1 · Dining','sub'=>'Solid wood table for shared meals','class'=>'','pos'=>'center 55%'],
-  ['src'=>'assets/images/room1/Room 1 Second Room double Deck Bed.jpg',
-   'caption'=>'Room 1 · Bedroom','sub'=>'Quiet corner with fresh linens','class'=>'','pos'=>'center 60%'],
-  ['src'=>'assets/images/room2/Room 2 Master Bed with Dining Area Angle 2.jpg',
-   'caption'=>'Inside Room 2','sub'=>'One open, airy space for the group','class'=>'photo-tile--wide','pos'=>'center 55%'],
-];
+$roomMedia = [];
+foreach ($siteRooms as $sr) $roomMedia[(int)$sr['id']] = room_media_groups($conn, $sr);
 ?>
 <!-- HERO (Telly-style full-bleed) -->
 <section class="telly-hero telly-hero--home">
@@ -54,54 +40,63 @@ $landingPhotos = [
         <h2 class="serif">Welcome to EAV's Homestay</h2>
         <p class="section-lead">Blue-roof bungalow facing the sea, shaded by palms and a century-old tree, with a wide grassy lawn for sunset gatherings. Warm wood interiors, cream walls, and heartfelt hospitality.</p>
       </div>
-      <a href="assets/images/outside/Eavs Homestay Outside View angle 1.jpg" class="btn btn-outline-ink btn-pill btn-arrow" data-gallery-open aria-label="Open photo gallery"><span>Open gallery</span></a>
+      <a href="#room-galleries" class="btn btn-outline-ink btn-pill btn-arrow"><span>Browse room galleries</span></a>
     </div>
-    <div class="photo-mosaic" data-motion-stagger>
-      <?php foreach($landingPhotos as $p): $alt = $p['caption'].' — '.$p['sub']; ?>
-      <a href="<?php echo esc($p['src']); ?>" class="photo-tile <?php echo esc($p['class']); ?>" data-photo data-caption="<?php echo esc($p['caption']); ?>" data-sub="<?php echo esc($p['sub']); ?>" data-alt="<?php echo esc($alt); ?>" aria-label="Open photo: <?php echo esc($p['caption']); ?>" data-motion>
-        <img src="<?php echo esc($p['src']); ?>" alt="" loading="lazy" decoding="async" style="--photo-pos:<?php echo esc($p['pos']); ?>">
-        <span class="photo-tile__shade" aria-hidden="true"></span>
-        <span class="photo-tile__tag" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3H3v6M15 3h6v6M21 15v6h-6M3 15v6h6"/></svg></span>
-        <span class="photo-tile__caption"><b><?php echo esc($p['caption']); ?></b><small><?php echo esc($p['sub']); ?></small></span>
-      </a>
+    <div class="property-gallery" data-motion>
+      <a href="assets/images/outside/Eavs Homestay Outside View angle 1.jpg" data-photo data-gallery="property" data-caption="Around the homestay" data-sub="Shared grounds · Catohugan, Camiguin"><img src="assets/images/outside/Eavs Homestay Outside View angle 1.jpg" alt="Shared homestay grounds and oceanfront lawn" loading="lazy"></a>
+      <div><span class="kicker">Around the homestay</span><h3 class="serif">A little closer to the sea.</h3><p>Explore the shared grounds, then take a look inside each available unit below.</p></div>
+    </div>
+    <div id="room-galleries">
+      <?php foreach($siteRooms as $sr): $rid=(int)$sr['id']; ?>
+      <article class="room-gallery" data-room-gallery="<?php echo $rid; ?>">
+        <header class="room-gallery__head"><div><span class="kicker">Inside your stay</span><h3 class="serif"><?php echo esc($sr['room_name']); ?></h3></div><a class="btn btn-outline-ink btn-pill btn-sm" href="room-details.php?id=<?php echo $rid; ?>">Room details</a></header>
+        <?php foreach($roomMedia[$rid] as $area=>$photos): ?>
+        <section class="room-gallery__area"><h4 class="serif"><?php echo esc(room_area_label($area)); ?></h4>
+          <?php if($photos): ?><div class="room-gallery__photos">
+          <?php foreach($photos as $photo): ?><a href="<?php echo esc($photo['path']); ?>" data-photo data-gallery="room-<?php echo $rid; ?>" data-caption="<?php echo esc($sr['room_name']); ?>" data-sub="<?php echo esc(room_area_label($area)); ?>"><img src="<?php echo esc($photo['path']); ?>" alt="<?php echo esc($sr['room_name'].' — '.room_area_label($area)); ?>" loading="lazy" decoding="async"></a><?php endforeach; ?>
+          </div><?php else: ?><p class="room-gallery__empty">No photos added for this area yet.</p><?php endif; ?>
+        </section>
+        <?php endforeach; ?>
+      </article>
       <?php endforeach; ?>
-      <div class="photo-note" data-motion>
-        <span class="kicker">The essentials</span>
-        <h3 class="serif">Comfort is already included.</h3>
-        <p>Every unit has air-conditioning, a flat-screen TV, hot and cold drinking water, private dining and free Wi-Fi.</p>
-        <a href="#amenities" class="photo-note__link">See what's included →</a>
-      </div>
+      <?php if(!$siteRooms): ?><p class="room-gallery__empty">Room galleries will appear here when a unit is available.</p><?php endif; ?>
     </div>
+    <aside class="gallery-essentials" data-motion>
+      <span class="kicker">The essentials</span><h3 class="serif">Know your room before you arrive.</h3>
+      <p>Each unit's photos, amenities and package notes are listed separately. Check what's included in your chosen room below.</p>
+      <a href="#amenities" class="photo-note__link">See what's included →</a>
+    </aside>
   </div>
 </section>
 
 <!-- AMENITIES -->
-<section id="amenities" class="section section-gray p-0"><div class="container-fluid"><div class="row g-0 align-items-stretch">
-  <div class="col-lg-6" data-motion>
-    <a href="assets/images/room1/Room 1 Dining Area Angle 3.jpg" class="photo-tile photo-tile--amenity" data-photo data-caption="Room 1 · Dining" data-sub="Warm wood, cool tile, ceiling fans" data-alt="Room 1 dining area with a wooden table, TV and ceiling fan" aria-label="Open photo: Room 1 dining area">
-      <img src="assets/images/room1/Room 1 Dining Area Angle 3.jpg" alt="" loading="lazy" decoding="async" style="--photo-pos:center 55%">
-      <span class="photo-tile__shade" aria-hidden="true"></span>
-      <span class="photo-tile__tag" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3H3v6M15 3h6v6M21 15v6h-6M3 15v6h6"/></svg></span>
-      <span class="photo-tile__caption"><b>Room 1 · Dining</b><small>Warm wood, cool tile, ceiling fans</small></span>
-    </a>
-  </div>
-  <div class="col-lg-6 amenities-copy" data-motion>
-    <span class="kicker">What's included</span>
-    <h2 class="serif">What We Offer</h2>
-    <p class="section-lead">Every unit includes the essentials for a fuss-free island stay.</p>
-    <div class="row g-3 mt-4 amenity-grid">
-      <div class="col-6 col-md-4"><div class="amenity"><div class="ic">❄️</div><b>Air Conditioning</b><br><small>Every unit</small></div></div>
-      <div class="col-6 col-md-4"><div class="amenity"><div class="ic">📺</div><b>Flat-screen TV</b><br><small>Every unit</small></div></div>
-      <div class="col-6 col-md-4"><div class="amenity"><div class="ic">💧</div><b>Hot/Cold Dispenser</b><br><small>Every unit</small></div></div>
-      <div class="col-6 col-md-4"><div class="amenity"><div class="ic">🍽️</div><b>Private Dining</b><br><small>Wood table</small></div></div>
-      <div class="col-6 col-md-4"><div class="amenity"><div class="ic">📶</div><b>Free Wi-Fi</b><br><small>Throughout</small></div></div>
-      <div class="col-6 col-md-4"><div class="amenity"><div class="ic">🌊</div><b>Oceanfront Lawn</b><br><small>Shared</small></div></div>
+<section id="amenities" class="section section-gray" data-offers>
+  <div class="container">
+    <div class="section-head section-head--split"><div><span class="kicker">What's included</span><h2 class="serif">What We Offer</h2><p class="section-lead">Your room. Its comforts. Every detail in view.</p></div>
+      <div class="offer-controls" data-offer-controls hidden><button type="button" data-room-step="-1" aria-label="Previous room">←</button><span data-room-count></span><button type="button" data-room-step="1" aria-label="Next room">→</button><button type="button" data-offer-play>Pause slideshow</button></div>
     </div>
-    <?php if($scooterRoom): ?>
-    <p class="perk-note"><span>🛵</span><span><b><?php echo esc(explode(' - ',$scooterRoom['room_name'])[0]); ?></b> includes a free 1-day scooter rental.</span></p>
-    <?php endif; ?>
+    <div class="offer-indicators" data-offer-indicators hidden><?php foreach($siteRooms as $i=>$sr): ?><button type="button" data-room-index="<?php echo $i; ?>"><?php echo esc($sr['room_name']); ?></button><?php endforeach; ?></div>
+    <?php foreach($siteRooms as $sr): $rid=(int)$sr['id']; $photos=array_merge(...array_values($roomMedia[$rid])); $amen=room_amenity_entries($sr); $perk=trim((string)($sr['perk_note']??'')); ?>
+    <article class="offer-slide" data-offer-slide data-room-id="<?php echo $rid; ?>" aria-label="<?php echo esc($sr['room_name']); ?>">
+      <div class="offer-media">
+        <div class="offer-photo-list">
+        <?php foreach($photos as $photo): ?><a class="offer-photo" data-offer-photo href="<?php echo esc($photo['path']); ?>" data-photo data-gallery="room-<?php echo $rid; ?>" data-caption="<?php echo esc($sr['room_name']); ?>" data-sub="<?php echo esc(room_area_label($photo['area'])); ?>"><img src="<?php echo esc($photo['path']); ?>" alt="<?php echo esc($sr['room_name'].' — '.room_area_label($photo['area'])); ?>" loading="lazy" decoding="async"><span><?php echo esc(room_area_label($photo['area'])); ?> · Enlarge photo</span></a><?php endforeach; ?>
+        <?php if(!$photos): ?><p class="room-gallery__empty">Photos for this room have not been added yet.</p><?php endif; ?>
+        </div>
+        <div class="offer-photo-controls" hidden><button type="button" data-photo-step="-1" aria-label="Previous room photo">←</button><span data-photo-count></span><button type="button" data-photo-step="1" aria-label="Next room photo">→</button></div>
+      </div>
+      <div class="offer-copy"><span class="kicker">Included in this unit</span><h3 class="serif"><?php echo esc($sr['room_name']); ?></h3>
+        <div class="offer-amenities"><?php foreach($amen as $a): ?><div class="amenity"><div class="ic"><?php echo room_amenity_icon($a['label'],$a['icon']); ?></div><b><?php echo esc($a['label']); ?></b></div><?php endforeach; ?></div>
+        <?php if(!$amen): ?><p class="text-muted">Amenities have not been listed for this room. Please ask us before booking.</p><?php endif; ?>
+        <?php if($perk): ?><p class="perk-note <?php echo stripos($perk,'scooter')!==false?'scooter-perk':''; ?>"><span><?php echo room_amenity_icon($perk); ?></span><span><?php echo esc($perk); ?></span></p><?php endif; ?>
+        <a href="room-details.php?id=<?php echo $rid; ?>" class="btn btn-outline-ink btn-pill btn-arrow"><span>Explore this room</span></a>
+      </div>
+    </article>
+    <?php endforeach; ?>
+    <?php if(!$siteRooms): ?><p class="room-gallery__empty">Room offerings will appear when a unit is available.</p><?php endif; ?>
+    <p class="offer-status" data-offer-status aria-live="polite"></p>
   </div>
-</div></div></section>
+</section>
 
 <!-- ACHIEVEMENTS -->
 <section class="section">
@@ -159,25 +154,22 @@ $landingPhotos = [
       <div>
         <span class="kicker">Sleep</span>
         <h2 class="serif">Explore Our Rooms</h2>
-        <p class="section-lead">Each unit includes air-conditioning, a flat-screen TV, Wi-Fi and a private dining table. Choose the one that fits your group.</p>
+        <p class="section-lead">Compare the amenities and package notes of each available unit, then choose the stay that fits your group.</p>
       </div>
       <a href="rooms.php" class="btn btn-outline-ink btn-pill btn-arrow btn-sm"><span>View All Rooms</span></a>
     </div>
     <div class="row g-4" data-motion-stagger>
       <?php foreach($siteRooms as $sr):
-        $cover = room_cover($sr) ?: 'assets/images/room2/Room 2 Front View .png';
+        $cover = room_cover($sr);
         $perk = trim((string)($sr['perk_note'] ?? ''));
         $isScooter = $perk !== '' && stripos($perk, 'scooter') !== false;
-        $amen = room_amenities($sr);
-        $shown = array_slice($amen, 0, 3);
-        $more = count($amen) - count($shown);
-        if(!$shown) $shown = ['Free Wi-Fi'];
+        $amen = room_amenity_entries($sr);
       ?>
       <div class="col-md-6" data-motion>
         <article class="room-card room-card--stay">
           <a href="room-details.php?id=<?php echo (int)$sr['id']; ?>" class="room-card__media" aria-label="<?php echo esc('View '.$sr['room_name'].' details — '.peso($sr['price_per_night']).' per night'); ?>">
-            <img src="<?php echo esc($cover); ?>" alt="<?php echo esc($sr['room_name'].' cover photo'); ?>" loading="lazy" decoding="async">
-            <?php if($perk): ?><span class="room-badge"><?php echo $isScooter ? '🛵 Free scooter' : 'Extra perk'; ?></span><?php endif; ?>
+            <?php if($cover): ?><img src="<?php echo esc($cover); ?>" alt="<?php echo esc($sr['room_name'].' cover photo'); ?>" loading="lazy" decoding="async"><?php else: ?><span class="room-gallery__empty">Photo coming soon</span><?php endif; ?>
+            <?php if($perk): ?><span class="room-badge <?php echo $isScooter?'scooter-perk':''; ?>"><?php echo room_amenity_icon($isScooter ? 'Scooter' : 'Perk'); ?> <?php echo $isScooter ? 'Free scooter' : 'Extra perk'; ?></span><?php endif; ?>
             <span class="room-price"><?php echo peso($sr['price_per_night']); ?> <small>/ night</small></span>
           </a>
           <div class="room-card__body">
@@ -187,8 +179,7 @@ $landingPhotos = [
             </div>
             <p class="room-bed"><?php echo esc(room_bed_label($sr)); ?></p>
             <div class="room-chips">
-              <?php foreach($shown as $a): ?><span><?php echo room_amenity_icon($a); ?> <?php echo esc($a); ?></span><?php endforeach; ?>
-              <?php if($more>0): ?><span>+<?php echo $more; ?> more</span><?php endif; ?>
+              <?php foreach($amen as $a): ?><span><?php echo room_amenity_icon($a['label'],$a['icon']); ?> <?php echo esc($a['label']); ?></span><?php endforeach; ?>
             </div>
             <div class="room-actions">
               <a href="room-details.php?id=<?php echo (int)$sr['id']; ?>" class="btn btn-outline-ink btn-pill btn-sm">Details</a>
@@ -258,5 +249,6 @@ $landingPhotos = [
     </figcaption>
   </figure>
 </div>
-<script src="assets/js/gallery.js?v=20261202b"></script>
+<script src="assets/js/gallery.js?v=20261207j"></script>
+<script src="assets/js/offers.js?v=20261207j"></script>
 <?php require 'includes/footer.php'; ?>

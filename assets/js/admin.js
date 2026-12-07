@@ -87,8 +87,9 @@ document.addEventListener('DOMContentLoaded', function () {
 (function () {
   var input = document.getElementById('nu_photo'); if (!input) return;
   var hint = document.getElementById('nu_photo_hint');
-  input.addEventListener('change', function () {
-    var f = input.files && input.files[0];
+  input.addEventListener('upload:change', function (e) {
+    if (e.detail && e.detail.replacement) return;
+    var f = input.files && input.files[0], selectionVersion = input.dataset.uploadVersion;
     if (!f || !/^image\//.test(f.type) || f.size <= 800 * 1024 || typeof DataTransfer === 'undefined') return;
     var url = URL.createObjectURL(f), img = new Image();
     img.onload = function () {
@@ -101,11 +102,12 @@ document.addEventListener('DOMContentLoaded', function () {
       var g = c.getContext('2d');
       g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
       c.toBlob(function (blob) {
-        if (!blob || blob.size >= f.size) return;
+        if (!blob || blob.size >= f.size || !input.files || input.files[0] !== f || input.dataset.uploadVersion !== selectionVersion) return;
         try {
           var dt = new DataTransfer();
           dt.items.add(new File([blob], (f.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }));
           input.files = dt.files;
+          input.dispatchEvent(new Event('upload:replace'));
         } catch (e) { return; }
         if (hint) hint.textContent = 'Photo ready — shrunk from ' + Math.round(f.size / 1024) + ' KB to ' + Math.round(blob.size / 1024) + ' KB.';
       }, 'image/jpeg', 0.85);
@@ -247,7 +249,7 @@ setTimeout(function () {
 // that the server re-checks against the signed-in admin. Nothing is sent until
 // the last step passes.
 (function () {
-  var pending = null, SWAP = 180;
+  var pending = null, sourceModal = null, continuing = false, SWAP = 180;
   function modal(id) {
     var el = document.getElementById(id);
     return (el && window.bootstrap) ? bootstrap.Modal.getOrCreateInstance(el) : null;
@@ -267,11 +269,26 @@ setTimeout(function () {
     var t2 = document.getElementById('guard2Target'); if (t2) t2.textContent = target || msg;
     var cont = document.getElementById('guardContinue');
     if (cont) cont.textContent = step === '2' ? 'Continue' : 'Yes, confirm';
-    var g = modal('guard1'); if (g) g.show();
+    var g = modal('guard1');
+    continuing = false;
+    sourceModal = f.closest('.modal.show');
+    if (g && sourceModal) {
+      sourceModal.addEventListener('hidden.bs.modal', function () { g.show(); }, { once: true });
+      bootstrap.Modal.getOrCreateInstance(sourceModal).hide();
+    } else if (g) g.show();
   }, true);
+  document.addEventListener('hidden.bs.modal', function (e) {
+    var cancelled = (e.target.id === 'guard1' && !continuing) ||
+      (e.target.id === 'guard2' && pending && pending.dataset.guardDone !== '1');
+    if (cancelled && sourceModal) {
+      bootstrap.Modal.getOrCreateInstance(sourceModal).show();
+      sourceModal = null;
+    }
+  });
   document.addEventListener('click', function (e) {
     var btn = e.target && e.target.closest ? e.target.closest('#guardContinue') : null;
     if (!btn || !pending) return;
+    continuing = true;
     var g1 = modal('guard1'); if (g1) g1.hide();
     if ((pending.getAttribute('data-guard') || '1') === '2') {
       var p = document.getElementById('guardPass'); if (p) p.value = '';

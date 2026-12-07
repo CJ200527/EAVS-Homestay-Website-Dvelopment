@@ -89,7 +89,9 @@ h1,h2,h3,.serif{font-family:Georgia,'Times New Roman',serif;letter-spacing:.2px;
 .room-card img.cover-full{height:auto;max-height:520px;object-fit:contain;background:var(--gray);}
 .price{color:var(--ocean);font-weight:800;}
 .amenity{background:#fff;border:1px solid #e9e2d5;border-radius:.7rem;padding:1.1rem;text-align:center;height:100%;}
-.amenity .ic{font-size:1.6rem;}
+.amenity-icon{display:inline-block;width:1.1em;height:1.1em;vertical-align:-.15em;flex-shrink:0;color:var(--ocean);}
+.amenity .ic{display:grid;place-items:center;width:44px;height:44px;margin:0 auto .65rem;border-radius:50%;background:var(--cream);border:1px solid #efe3c8;}
+.amenity .amenity-icon{width:26px;height:26px;}
 .gallery img{width:100%;height:auto;aspect-ratio:4/3;object-fit:contain;background:var(--gray);border-radius:.6rem;border:1px solid #e9e2d5;}
 /* Booking bar Telly-style */
 .booking-bar{background:#fff;border:1px solid #e9e2d5;border-radius:1rem;box-shadow:0 10px 30px rgba(10,74,122,.08);}
@@ -226,7 +228,7 @@ body.curtain-lock{overflow:hidden;}
 .room-cap{font-size:.72rem;text-transform:uppercase;letter-spacing:.08em;color:#6b7a8d;white-space:nowrap;}
 .room-bed{color:#5d6b7a;font-size:.9rem;margin:0;}
 .room-chips{display:flex;flex-wrap:wrap;gap:.35rem;margin:.45rem 0 .9rem;}
-.room-chips span{background:var(--cream);border:1px solid #efe3c8;border-radius:50px;padding:.2rem .55rem;font-size:.72rem;color:#5d4b34;}
+.room-chips span{display:inline-flex;align-items:center;gap:.35rem;background:var(--cream);border:1px solid #efe3c8;border-radius:50px;padding:.2rem .55rem;font-size:.72rem;color:#5d4b34;}
 .room-actions{display:flex;gap:.5rem;margin-top:auto;flex-wrap:wrap;}
 .room-actions .btn{flex:1 1 auto;text-align:center;}
 @media (prefers-reduced-motion:reduce){.room-card--stay,.room-card--stay .room-card__media img{transition:none;}.room-card--stay:hover{transform:none;}.room-card--stay:hover .room-card__media img{transform:none;}}
@@ -320,7 +322,7 @@ body.lb-open{overflow:hidden;}
 .stay-card__meta{display:flex;flex-wrap:wrap;gap:.3rem .8rem;font-size:.74rem;color:#6b7a8d;}
 .stay-card__desc{font-size:.86rem;line-height:1.5;color:#5d6b7a;margin:0;}
 .stay-card__chips{display:flex;flex-wrap:wrap;gap:.32rem;}
-.stay-card__chip{padding:.2rem .55rem;border:1px solid #ece4d5;border-radius:50px;background:var(--gray);color:#42566b;font-size:.69rem;line-height:1.25;}
+.stay-card__chip{display:inline-flex;align-items:center;gap:.35rem;padding:.2rem .55rem;border:1px solid #ece4d5;border-radius:50px;background:var(--gray);color:#42566b;font-size:.69rem;line-height:1.25;}
 .stay-card__perk{margin:0;padding:.38rem .6rem;border-left:3px solid var(--wood);border-radius:.35rem;background:#fff8e7;color:#7a5a2c;font-size:.76rem;line-height:1.4;}
 .stay-card__actions{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:auto;padding-top:.45rem;}
 .stay-card__actions .btn{flex:1 1 0;text-align:center;}
@@ -494,6 +496,27 @@ body.lb-open{overflow:hidden;}
   .tour-empty{align-items:flex-start;gap:.6rem;}
   .tour-empty__icon{font-size:1.3rem;}
 }
+
+.property-gallery{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(1rem,4vw,3rem);align-items:center;padding-bottom:2rem;border-bottom:1px solid var(--wood)}
+.property-gallery img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:var(--gray);border-radius:16px}
+.room-gallery{margin-top:2rem;padding:clamp(1rem,3vw,2rem);border:1px solid #e6ddcc;border-radius:18px;background:#fff}
+.room-gallery__head{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding-bottom:1rem;border-bottom:1px solid #e6ddcc}
+.room-gallery__head h3{margin:0}.room-gallery__area{margin-top:1.2rem}.room-gallery__area h4{font-size:1.05rem;color:var(--ocean)}
+.room-gallery__photos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.room-gallery__photos a{display:block;overflow:hidden;border-radius:10px;background:var(--gray);border:1px solid #e6ddcc;cursor:zoom-in}.room-gallery__photos img,.room-card .room-gallery__photos img{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:contain}.room-gallery__photos a:hover{border-color:var(--ocean)}.room-gallery__photos a:focus-visible{outline:3px solid var(--ocean);outline-offset:3px}
+.room-gallery__empty{padding:12px 16px;border:1px dashed #d8c6a6;border-radius:10px;color:#54636f;background:var(--gray);font-size:.9rem;margin:0}
+.gallery-essentials{padding:clamp(1.2rem,4vw,2.5rem);margin-top:2rem;border-left:4px solid var(--wood);background:var(--cream);border-radius:0 16px 16px 0}.gallery-essentials p{max-width:70ch}
+.offer-slide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);background:#fff;border:1px solid #e6ddcc;border-radius:18px;overflow:hidden;margin-bottom:1.5rem}.offer-slide[hidden],.offer-photo[hidden],.offer-controls[hidden],.offer-indicators[hidden],.offer-photo-controls[hidden]{display:none}
+.offer-copy{padding:clamp(1rem,3vw,2rem);min-width:0}.offer-copy h3{font-size:clamp(1.4rem,2.2vw,2rem);margin-bottom:1.4rem}.offer-amenities{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:1.4rem}.offer-amenities .amenity{padding:1rem .65rem;font-size:.85rem;overflow-wrap:anywhere}.offer-media{display:flex;flex-direction:column;background:var(--gray);min-width:0}.offer-photo-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.offers-enhanced .offer-photo-list{display:block;flex:1}.offer-photo{display:flex;flex-direction:column;text-decoration:none;color:var(--ocean);height:100%;cursor:zoom-in}.offer-photo img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:var(--gray)}.offer-photo span{display:block;padding:.8rem 1rem;font-size:.83rem}.offers-enhanced .offer-photo img{flex:1;min-height:0;max-height:500px}.offer-photo-controls{display:flex;align-items:center;justify-content:center;gap:18px;padding:12px;background:var(--cream);color:var(--ocean)}
+.offer-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.offer-controls button,.offer-photo-controls button,.offer-indicators button{border:1px solid #d8c6a6;color:var(--ocean);background:var(--cream);border-radius:999px;padding:9px 14px;min-height:42px;font-size:.82rem}.offer-controls button:hover,.offer-photo-controls button:hover,.offer-indicators button:hover,.offer-indicators [aria-pressed=true]{background:var(--ocean);color:#fff;border-color:var(--ocean)}.offer-controls button:focus-visible,.offer-photo-controls button:focus-visible,.offer-indicators button:focus-visible{outline:3px solid var(--ocean2);outline-offset:3px}.offer-indicators{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:1rem}.offer-status{font-size:.8rem;color:#54636f;margin:0;min-height:1.3em}
+.room-detail-section{padding:1.4rem 0;border-top:1px solid #e6ddcc}.room-detail-section h3{margin-bottom:1rem}.tour-head h4{margin:0;font-size:1.05rem}.room-amenity-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));list-style:none;padding:0;gap:12px}.room-amenity-list li{display:flex;gap:10px;align-items:center;overflow-wrap:anywhere}.room-chips span,.stay-card__chip{transition:background .2s,border-color .2s,transform .2s}.room-chips span:hover,.stay-card__chip:hover{background:var(--cream);border-color:var(--wood);transform:translateY(-2px)}
+.scooter-perk .amenity-icon{margin-inline:4px;flex:0 0 1.1em}.scooter-perk{overflow:hidden}
+@media(prefers-reduced-motion:no-preference){.scooter-perk:hover .amenity-icon{animation:scooter-left .8s ease-out}@keyframes scooter-left{0%,100%{transform:translateX(0)}45%{transform:translateX(-7px)}65%{transform:translateX(-7px) rotate(-5deg)}}}
+@media(prefers-reduced-motion:reduce){.room-chips span,.stay-card__chip{transition:none}.room-chips span:hover,.stay-card__chip:hover{transform:none}}
+@media(max-width:991.98px){.offer-slide{grid-template-columns:1fr}.offer-photo img{max-height:420px}.room-gallery__photos{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:575.98px){.property-gallery{grid-template-columns:1fr}.room-gallery__photos{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.offer-amenities{grid-template-columns:repeat(2,minmax(0,1fr))}.room-amenity-list{grid-template-columns:1fr}.room-gallery__head .btn{min-height:40px}.offer-slide{border-radius:12px}.offer-controls{width:100%}.offer-controls [data-offer-play]{margin-left:auto}}
+
+.room-photo-empty{display:flex;align-items:center;justify-content:center;width:100%;height:100%;min-height:70px;padding:12px;background:var(--gray);color:var(--ink);text-align:center;font-size:.8rem}
+.room-photo-empty[hidden],#summaryRoomImg[hidden]{display:none}
 
 /* Reservation-fee-only booking (v0.23.0) */
 .pay-grid--two{grid-template-columns:repeat(2,minmax(0,1fr));}
