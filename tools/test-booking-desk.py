@@ -99,7 +99,7 @@ try:
 
     page = opener.open(BASE + '/admin/bookings.php').read().decode()
     assert 'Verify a payment' in page and 'Record a payment' in page
-    assert 'available after check-in' in page
+    assert 'Verify the initial reservation fee before recording later payments' in page
     assert 'name="payment_action" value="verify"' in page
     fixture_verify = re.search(r'<div class="modal fade" id="verify' + fixture_id + r'"(.*?)</form>', page, re.S)
     assert fixture_verify, 'Unverified fixture must offer Verify'
@@ -149,17 +149,21 @@ try:
         'record_payment': fixture_id, 'payment_action': 'verify', 'amount': '1000',
         'method': 'GCash', 'expected_paid': '0.00', 'booking_csrf': csrf,
     }).encode()).read()
-    opener.open(BASE + '/admin/bookings.php', urllib.parse.urlencode({
-        'booking_action': 'CheckedIn', 'id': fixture_id,
-    }).encode()).read()
     page = opener.open(BASE + '/admin/bookings.php').read().decode()
     fixture_record = re.search(r'<div class="modal fade" id="record' + fixture_id + r'"(.*?)</form>', page, re.S)
-    assert fixture_record, 'Verified checked-in fixture must offer Record'
+    assert fixture_record, 'A verified booking must offer Record before check-in'
     record_form = fixture_record.group(1)
     assert 'type="file"' in record_form and 'data-saved-proof' not in record_form
     assert record_form.index('name="amount"') < record_form.index('name="proof"') < record_form.index('name="note"')
     assert re.search(r'<input[^>]*name="proof"[^>]*required', record_form)
-    print('PASS verified check-in unlocks Record with a required fresh proof')
+    assert 'any time after the reservation fee is verified' in page
+    record_choice = re.search(r'<button[^>]*data-bs-target="#record' + fixture_id + r'"[^>]*>', page)
+    assert record_choice and 'disabled' not in record_choice.group(0), 'The Record chooser must be enabled before check-in'
+    print('PASS verified booking unlocks Record before check-in with a required fresh proof')
+    opener.open(BASE + '/admin/bookings.php', urllib.parse.urlencode({
+        'booking_action': 'CheckedIn', 'id': fixture_id,
+    }).encode()).read()
+    page = opener.open(BASE + '/admin/bookings.php').read().decode()
 
     # The Pay column must follow the money ledger, not the original payment type.
     def pay_cell(markup, bid):

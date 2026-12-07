@@ -2,6 +2,11 @@
 
 > Token-saving file. Read this + README.md + AGENTS.md first. Do not re-scan images unless design changes.
 
+## Status (v0.24.17 payment unlock + guest lifecycle emails, 2026-12-08)
+- Record payment unlocks once the reservation fee is verified for any live booking, so the desk can take the balance (or full payment) before check-in; Declined stays refuse all money and Verify stays one-time/stored-fee-only with immutable original proof.
+- Guest email now covers recorded payments (repeat until Fully Paid), guest/homestay cancellations with refund-pending wording, check-in and check-out, all plain text through `guest_mail_to()` with the localhost guard; verification receipt and acknowledgement stay as before. Toasts report whether the mail was accepted.
+- Tests: verify.ps1 ALL GREEN (9 booking POST checks), booking-mail 159/159 with fake transport, booking-desk HTTP 12/12. APP_VERSION0.24.17/cache20261208b, source/XAMPP synchronized. Owner asked for commit + push and a live Alwaysdata deploy with sample emails to kuji27v@gmail.com in this round.
+
 ## Status (v0.24.16 pay labels, finished-stay locks, user editing, LOCAL ONLY, 2026-12-08)
 - Booking register Pay follows the ledger: Fully Paid → “Paid”, Part Paid → “Partial”, otherwise “Reservation fee”/“Full payment” by method. A checked-in partial deposit reads Partial until the balance is recorded, then Paid.
 - Cancel/refund only shows for Confirmed/CheckedIn; CheckedOut/Completed/Declined lose the action and modal, and `money_cancel_booking()` rejects finished stays under the row lock so a forced POST changes nothing.

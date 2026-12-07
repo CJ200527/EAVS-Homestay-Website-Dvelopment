@@ -12,7 +12,7 @@ const HOLD_HOURS = 24;   // unverified bookings release their dates after this
 // which is a single value that matches no row and silently disables the guard.
 const BLOCKING_STATUSES = ['Confirmed', 'CheckedIn'];
 function blocking_status_sql() { return "'" . implode("','", BLOCKING_STATUSES) . "'"; }
-const APP_VERSION = '0.24.16';
+const APP_VERSION = '0.24.17';
 
 // ---- System settings (admin Settings page; DB overrides the constants above) --
 function settings_all() {
@@ -484,10 +484,13 @@ function booking_receipt_message($b, $paymentAmount = null, $paymentMethod = nul
 // Use the committed action snapshot so later payments cannot change this email's stage or amounts.
 function booking_receipt_mail($b, $paymentAmount = null, $paymentMethod = null) {
     if ($b['booking_status'] === 'Declined') return false;
-    $to = trim((string)($b['email'] ?? ''));
+    $message = booking_receipt_message($b, $paymentAmount, $paymentMethod);
+    return guest_mail_to($b['email'] ?? '', $message['subject'], $message['body']);
+}
+// Shared plain-text guest mailer. Local hosts and CLI requests never submit guest mail.
+function guest_mail_to($to, $subject, $body) {
+    $to = trim((string)$to);
     if ($to === '' || !filter_var($to, FILTER_VALIDATE_EMAIL)) return false;
-
-    // Local and CLI requests must never submit guest mail.
     $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
     if ($host === '::1' || strpos($host, '[::1]') === 0) return false;
     $host = preg_replace('/:\d+$/', '', $host);
@@ -495,11 +498,154 @@ function booking_receipt_mail($b, $paymentAmount = null, $paymentMethod = null) 
 
     $site = preg_replace('/[\r\n]+/', ' ', site_info('name'));
     $reply = site_info('email');
-    $message = booking_receipt_message($b, $paymentAmount, $paymentMethod);
     $headers = "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n";
     $headers .= 'From: ' . $site . ' <no-reply@' . $host . ">\r\n";
     if (filter_var($reply, FILTER_VALIDATE_EMAIL)) $headers .= 'Reply-To: ' . $reply . "\r\n";
-    return @mail($to, $message['subject'], $message['body'], $headers);
+    return @mail($to, preg_replace('/[\r\n]+/', ' ', (string)$subject), (string)$body, $headers);
+}
+// v0.24.17 guest notifications: each recorded payment, both cancellation types,
+// check-in and check-out. All reuse the same plain-text, localhost-silent sender.
+function booking_mail_stay_lines($b) {
+    return [
+        'Room: ' . ($b['room_name'] ?? '—'),
+        'Check-in: ' . fmt_d($b['check_in']) . ' (from ' . policy_check_in() . ')',
+        'Check-out: ' . fmt_d($b['check_out']) . ' (by ' . policy_check_out() . ')',
+        'Guests: ' . (int)$b['num_guests'],
+    ];
+}
+function booking_mail_signature() {
+    return ['', site_info('name'), site_info('address'), site_info('phone')];
+}
+function booking_payment_message($b, $amount, $method) {
+    $site = preg_replace('/[\r\n]+/', ' ', site_info('name'));
+    $paid = round((float)$b['amount_paid'], 2);
+    $balance = max(0, round((float)$b['total_amount'] - $paid, 2));
+    $full = $balance <= 0.004;
+    $lines = [
+        'Hello ' . preg_replace('/[\r\n]+/', ' ', (string)$b['guest_name']) . ',',
+        '',
+        $full ? 'Thank you — your stay is now fully paid.' : 'We received another payment for your booking.',
+        '',
+        'Reference: ' . booking_ref($b['id']),
+        'Amount received: ' . peso($amount) . ' via ' . $method,
+        'Total payments verified: ' . peso($paid),
+        'Total for stay: ' . peso($b['total_amount']),
+        '',
+    ];
+    $lines = array_merge($lines, booking_mail_stay_lines($b), [
+        '',
+        $full
+            ? 'Remaining balance: ₱0.00 — fully paid. Nothing else is due for this stay.'
+            : 'Remaining balance: ' . peso($balance) . '. You may settle it any time before arrival or at the front desk; another email follows after each payment until the stay is fully paid.',
+    ]);
+    return [
+        'subject' => ($full ? 'Fully paid' : 'Payment received') . ' ' . booking_ref($b['id']) . ' — ' . $site,
+        'body' => implode("\r\n", array_merge($lines, booking_mail_signature())),
+    ];
+}
+function booking_payment_mail($b, $amount, $method) {
+    if (($b['booking_status'] ?? '') === 'Declined') return false;
+    $m = booking_payment_message($b, $amount, $method);
+    return guest_mail_to($b['email'] ?? '', $m['subject'], $m['body']);
+}
+function booking_cancel_message($b, $reason, $refund, $method = '', $note = '') {
+    $site = preg_replace('/[\r\n]+/', ' ', site_info('name'));
+    $homestay = $reason === 'homestay';
+    $refund = round((float)$refund, 2);
+    $lines = [
+        'Hello ' . preg_replace('/[\r\n]+/', ' ', (string)$b['guest_name']) . ',',
+        '',
+        $homestay
+            ? 'We are sorry — the homestay has cancelled your booking.'
+            : 'Your booking has been cancelled at your request.',
+        '',
+        'Reference: ' . booking_ref($b['id']),
+    ];
+    $lines = array_merge($lines, booking_mail_stay_lines($b), [
+        '',
+        'Total for stay: ' . peso($b['total_amount']),
+        'Payments received: ' . peso($b['amount_paid']),
+    ]);
+    if ($refund > 0) {
+        $lines[] = 'Refund: ' . peso($refund) . ' via ' . ($method !== '' ? $method : 'GCash or bank transfer') . '.';
+        $lines[] = 'This booking is now waiting for the refund. Please allow time for the transfer to reflect in your account, and contact us if it has not arrived.';
+    } else {
+        $lines[] = $homestay
+            ? 'No refund is due because no payment was recorded.'
+            : 'No refund is due: the reservation fee is non-refundable.';
+    }
+    $note = trim((string)$note);
+    if ($note !== '') $lines[] = 'Reason: ' . preg_replace('/[\r\n]+/', ' ', $note);
+    $lines[] = '';
+    $lines[] = 'The reserved dates have been released. You are welcome to book again.';
+    return [
+        'subject' => ($homestay ? 'Booking cancelled by the homestay' : 'Booking cancelled at guest request')
+            . ' ' . booking_ref($b['id']) . ' — ' . $site,
+        'body' => implode("\r\n", array_merge($lines, booking_mail_signature())),
+    ];
+}
+function booking_cancel_mail($b, $reason, $refund, $method = '', $note = '') {
+    $m = booking_cancel_message($b, $reason, $refund, $method, $note);
+    return guest_mail_to($b['email'] ?? '', $m['subject'], $m['body']);
+}
+function booking_checkin_message($b) {
+    $site = preg_replace('/[\r\n]+/', ' ', site_info('name'));
+    $paid = round((float)$b['amount_paid'], 2);
+    $balance = max(0, round((float)$b['total_amount'] - $paid, 2));
+    $lines = [
+        'Hello ' . preg_replace('/[\r\n]+/', ' ', (string)$b['guest_name']) . ',',
+        '',
+        'Welcome to ' . $site . '! You are checked in.',
+        '',
+        'Reference: ' . booking_ref($b['id']),
+    ];
+    $lines = array_merge($lines, booking_mail_stay_lines($b), [
+        '',
+        'Payments verified: ' . peso($paid) . ' of ' . peso($b['total_amount']) . '.',
+        $balance > 0.004
+            ? 'Remaining balance: ' . peso($balance) . '. Please settle it at the front desk before check-out.'
+            : 'Remaining balance: ₱0.00 — fully paid.',
+        '',
+        'Wi-Fi details are provided at the front desk. Keep this email for your records.',
+    ]);
+    return [
+        'subject' => 'Checked in ' . booking_ref($b['id']) . ' — ' . $site,
+        'body' => implode("\r\n", array_merge($lines, booking_mail_signature())),
+    ];
+}
+function booking_checkin_mail($b, $to = null) {
+    $m = booking_checkin_message($b);
+    return guest_mail_to($to ?? ($b['email'] ?? ''), $m['subject'], $m['body']);
+}
+function booking_checkout_message($b) {
+    $site = preg_replace('/[\r\n]+/', ' ', site_info('name'));
+    $paid = round((float)$b['amount_paid'], 2);
+    $balance = max(0, round((float)$b['total_amount'] - $paid, 2));
+    $lines = [
+        'Hello ' . preg_replace('/[\r\n]+/', ' ', (string)$b['guest_name']) . ',',
+        '',
+        'Thank you for staying with us — you have checked out.',
+        '',
+        'Reference: ' . booking_ref($b['id']),
+    ];
+    $lines = array_merge($lines, booking_mail_stay_lines($b), [
+        '',
+        'Total for stay: ' . peso($b['total_amount']),
+        'Payments verified: ' . peso($paid) . '.',
+        $balance > 0.004
+            ? 'Remaining balance: ' . peso($balance) . '. Please settle it at the front desk.'
+            : 'Remaining balance: ₱0.00 — settled in full.',
+        '',
+        'We hope to welcome you again soon.',
+    ]);
+    return [
+        'subject' => 'Checked out ' . booking_ref($b['id']) . ' — ' . $site,
+        'body' => implode("\r\n", array_merge($lines, booking_mail_signature())),
+    ];
+}
+function booking_checkout_mail($b, $to = null) {
+    $m = booking_checkout_message($b);
+    return guest_mail_to($to ?? ($b['email'] ?? ''), $m['subject'], $m['body']);
 }
 // ---------------------------------------------------------------------------
 // Admin alert emails (v0.23.5). Sent to every active, approved account that

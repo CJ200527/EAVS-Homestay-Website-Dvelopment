@@ -156,6 +156,18 @@ Keep the DB export and a copy of the previous web root before starting.
 
 ---
 
+# Updating a live site (v0.24.16 → v0.24.17)
+
+No database change. Record payment now opens after the reservation fee is verified (check-in no longer required), and guests receive emails for recorded payments, both cancellation types, check-in and check-out. Guest mail uses the host's `mail()`: if messages never arrive, the host needs SMTP configured — the code already reports “could not be sent” instead of pretending.
+
+1. Rebuild the package, put the live credentials back into `deploy/eavs-homestay/config/db.php`, upload over the live web root.
+2. Smoke test: verify a test booking's fee → Record the balance before check-in → Pay column reads Paid and the guest inbox shows “Fully paid”. Cancel another test booking as Guest and as Homestay and compare the two subjects. Check in and out a test stay and confirm both emails.
+3. Confirm the guest address is real; `bookings.email` is the only recipient for these messages.
+
+**Rollback:** re-upload the previous files. No schema change to undo.
+
+---
+
 # Updating a live site (v0.23.4 → v0.23.5)
 
 Same order — database first, then files. Both changes are additive and old code ignores them.

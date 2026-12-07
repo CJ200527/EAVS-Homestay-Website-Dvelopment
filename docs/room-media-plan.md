@@ -21,6 +21,18 @@ Pending owner acceptance:
 48. Cancel/refund (v0.24.15): choose Guest versus Homestay, type a short reason, then attach a GCash/Bank receipt only when a refund is due. The preview is centered, can be enlarged, and no reference field exists. Zero-refund cancellation asks for neither method, proof nor password. Cancel the confirmation once and confirm the form keeps the reason.
 49. Settings → My profile (v0.24.15): the photo block reads normally (not one word per line), shows the saved avatar once, and Replace/Remove + enlarge still work. Check the same page on a phone width.
 
+## Payment unlock + guest emails — v0.24.17 (2026-12-08, local only)
+
+Record payment no longer waits for check-in. As soon as the reservation fee is verified, any live booking (Confirmed included) may record the rest — this supersedes check47's “Record remains disabled until check-in” and check40's “after check-in: both enabled”. Verify still only records the stored fee once. The guest now receives plain-text email for: booking acknowledgement (unchanged), reservation-fee verification receipt (unchanged), every recorded payment until Fully Paid (new), guest cancellation and homestay cancellation with refund-pending wording (new), check-in (new) and check-out (new). Localhost stays silent; delivery depends on the host's `mail()`/SMTP. The Booking desk flash now reports whether each email was accepted for delivery.
+
+Pending owner acceptance:
+50. Booking desk, a Confirmed booking with no verification: open the payment chooser — Verify is enabled, Record is disabled with “Verify the initial reservation fee”. Verify ₱1,000. Reopen the chooser: Record is now enabled *before* check-in, with the subtitle “any time after the reservation fee is verified”. Record a partial amount with a fresh proof: Pay column shows Partial and the guest gets “Payment received”.
+51. Record the remaining balance on the same Confirmed booking: Pay column becomes Paid, the guest gets the “Fully paid” email, and a later Record attempt is refused because the balance is zero.
+52. Cancellations: cancel one disposable booking as Guest and another as Homestay. Both guests get different subjects (“Booking cancelled at guest request” / “Booking cancelled by the homestay”); a positive refund says the booking is waiting for the refund, a zero refund explains the non-refundable fee, and the reason note appears in both.
+53. Check in a verified booking: the guest receives “Checked in …” showing the remaining balance. Check it out: “Checked out …” confirms the stay and total. Both flashes say whether the email was accepted for delivery.
+54. Open the real inbox and spam folder for the guest address used. Inbox formats were pre-sent to kuji27v@gmail.com; live delivery still depends on the host's mail transport (if nothing arrives, the next step is SMTP, not a code change).
+55. Repeat the Record-before-check-in flow on a phone width: the chooser, modal, balance summary and confirmation stay reachable with no sideways page pan.
+
 ## Booking action revision — v0.24.13 (2026-12-07, local only)
 
 Owner approved Edit/Extend and Verify/Record choices, superseding the deferred behavior and locked-room/read-only-contact expectations in check34 below. Edit is always accessible; after check-in/finished only guest details can change. Extend changes only later checkout at PHP3,000 per added night, preserving the original fee/payments. Cancelled and finished stays cannot extend or reopen. Before arrival Verify only; after check-in both payment actions. Server restrictions, transactional overlap checks, stale-form protection, confirmation warnings and session CSRF are implemented. Source/XAMPP synchronized; no deployment/commit/push.

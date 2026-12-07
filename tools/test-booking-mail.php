@@ -52,6 +52,26 @@ check($small['expected_balance'] === 0.0 && $small['fee'] === 800.0, 'Fee estima
 $cancelled = booking_payment_summary(array_replace($b, ['booking_status' => 'Declined', 'cancel_reason' => 'expired']));
 check(!$cancelled['pending'] && $cancelled['title'] === 'Booking summary', 'Cancelled booking does not promise pending reserved dates');
 
+$paidB = array_replace($b, ['amount_paid' => 1500, 'payment_status' => 'Part Paid', 'payment_verified_at' => '2026-12-07 12:00:00']);
+$payMsg = booking_payment_message($paidB, 500, 'GCash');
+check(str_contains($payMsg['subject'], 'Payment received') && str_contains($payMsg['subject'], booking_ref(42)), 'Recorded payment email is labelled Payment received with its reference');
+check(str_contains($payMsg['body'], 'Amount received: ₱500.00 via GCash') && str_contains($payMsg['body'], 'Total payments verified: ₱1,500.00') && str_contains($payMsg['body'], 'Remaining balance: ₱1,500.00'), 'Recorded payment email states amount, running total and balance');
+check(str_contains($payMsg['body'], 'another email follows after each payment until the stay is fully paid'), 'Partial payment email promises follow-ups until fully paid');
+$fullMsg = booking_payment_message(array_replace($paidB, ['amount_paid' => 3000, 'payment_status' => 'Fully Paid']), 1500, 'Bank');
+check(str_contains($fullMsg['subject'], 'Fully paid') && str_contains($fullMsg['body'], 'Remaining balance: ₱0.00 — fully paid') && !str_contains($fullMsg['body'], 'another email follows'), 'Final payment email confirms Fully paid and stops promising follow-ups');
+$guestCancel = booking_cancel_message($paidB, 'guest', 0, '', 'Plans changed');
+check(str_contains($guestCancel['subject'], 'Booking cancelled at guest request') && str_contains($guestCancel['body'], 'non-refundable') && !str_contains($guestCancel['body'], 'waiting for the refund'), 'Guest cancellation without refund explains the non-refundable fee');
+$guestRefund = booking_cancel_message($paidB, 'guest', 500, 'GCash', 'Plans changed');
+check(str_contains($guestRefund['body'], 'Refund: ₱500.00 via GCash') && str_contains($guestRefund['body'], 'waiting for the refund'), 'Guest cancellation with refund tells the guest a refund is waiting');
+$homestayCancel = booking_cancel_message($paidB, 'homestay', 1500, 'Bank', 'Overbooking');
+check(str_contains($homestayCancel['subject'], 'Booking cancelled by the homestay') && str_contains($homestayCancel['body'], 'Refund: ₱1,500.00 via Bank') && str_contains($homestayCancel['body'], 'Reason: Overbooking'), 'Homestay cancellation is a distinct email with full refund and reason');
+$emptyHomestay = booking_cancel_message($b, 'homestay', 0, '', 'Closure');
+check(str_contains($emptyHomestay['body'], 'No refund is due because no payment was recorded'), 'Homestay cancellation without money avoids implying a refund');
+$checkinMsg = booking_checkin_message(array_replace($paidB, ['booking_status' => 'CheckedIn']));
+check(str_contains($checkinMsg['subject'], 'Checked in') && str_contains($checkinMsg['body'], 'Remaining balance: ₱1,500.00') && str_contains($checkinMsg['body'], 'front desk'), 'Check-in email welcomes the guest and states the remaining balance');
+$checkoutMsg = booking_checkout_message(array_replace($paidB, ['booking_status' => 'CheckedOut', 'amount_paid' => 3000, 'payment_status' => 'Fully Paid']));
+check(str_contains($checkoutMsg['subject'], 'Checked out') && str_contains($checkoutMsg['body'], 'settled in full'), 'Check-out email thanks the guest and confirms a settled stay');
+
 require __DIR__ . '/../config/db.php';
 $conn->query('CREATE TEMPORARY TABLE mail_test_bookings LIKE bookings');
 $conn->query('CREATE TEMPORARY TABLE mail_test_events LIKE booking_events');
@@ -60,7 +80,7 @@ $conn->query('CREATE TEMPORARY TABLE booking_events LIKE mail_test_events');
 $conn->query("INSERT INTO bookings (id,room_id,guest_name,phone,email,num_guests,check_in,check_out,total_amount,reservation_fee,amount_paid,payment_type,payment_method,payment_status,booking_status,hold_expires_at) VALUES (42,1,'Mail test','+63 900 000 0001','mail-test@example.invalid',2,'2027-01-10','2027-01-11',3000,1000,0,'Advance','GCash','Unpaid','Confirmed','2027-01-01 12:00:00')");
 $conn->query("UPDATE bookings SET proof_image='original-proof.jpg' WHERE id=42");
 $blocked = money_record_payment($conn, 42, 1000, 'GCash', 'test', null, '', 'test', null, 0, 'record');
-check(!$blocked['ok'], 'Record payment is locked before check-in even with a forged request');
+check(!$blocked['ok'], 'Record payment is locked until the reservation fee is verified');
 $invalidAction = money_record_payment($conn, 42, 1000, 'GCash', 'test', null, '', 'test', null, 0, 'other');
 check(!$invalidAction['ok'], 'Unknown payment action cannot change the ledger');
 $first = money_record_payment($conn, 42, 1000, 'GCash', 'test', null, '', 'test', null, 0, 'verify');
@@ -73,8 +93,8 @@ $ledger = $conn->query("SELECT COUNT(*) AS n,SUM(amount) AS paid FROM booking_ev
 check((float)$row['amount_paid'] === 1000.0 && (float)$ledger['paid'] === 1000.0 && (int)$ledger['n'] === 1 && $row['hold_expires_at'] === null, 'One verified payment equals one ledger entry and clears hold');
 $zero = money_record_payment($conn, 42, 0, 'Cash', null, null, '', 'test', null, 1000);
 check(!$zero['ok'], 'Zero payment has no ledger effect');
-$last = money_record_payment($conn, 42, 5000, 'Cash', null, null, '', 'test', null, 1000);
-check($last['ok'] && $last['applied'] === 2000.0 && $last['paid'] === 3000.0, 'Later payment caps to real balance without deducting the fee again');
+$last = money_record_payment($conn, 42, 5000, 'GCash', null, 'balance-proof.jpg', '', 'test', null, 1000, 'record');
+check($last['ok'] && $last['applied'] === 2000.0 && $last['paid'] === 3000.0, 'Verified booking records the balance before check-in without deducting the fee again');
 $conn->query("UPDATE bookings SET booking_status='CheckedIn',total_amount=6000,payment_status='Part Paid' WHERE id=42");
 $afterCheckIn = money_record_payment($conn, 42, 500, 'GCash', 'new-transfer', 'test-proof.jpg', str_repeat('Detailed note. ', 50), 'test', null, 3000, 'record');
 check($afterCheckIn['ok'] && $afterCheckIn['paid'] === 3500.0, 'Checked-in guest can record a new payment');
@@ -135,7 +155,7 @@ foreach ([[1000, false], [0, true]] as [$paid, $verified]) {
 money_test_fixture($conn, 0, 'Confirmed', false, 1000, 800);
 $smallPayment = money_record_payment($conn, 43, 800, 'Bank', null, null, '', 'test', null, 0, 'verify');
 check($smallPayment['ok'] && $smallPayment['paid'] === 800.0 && $smallPayment['booking']['payment_method'] === 'GCash', 'Verify caps stored fee at total and preserves booked method');
-foreach (['CheckedIn', 'CheckedOut', 'Completed'] as $status) {
+foreach (['Confirmed', 'CheckedIn', 'CheckedOut', 'Completed'] as $status) {
     money_test_fixture($conn, 0, $status);
     money_test_rejected($conn, "$status cannot record before initial verification", fn() => money_record_payment($conn, 43, 500, 'Bank', null, 'later.jpg', '', 'test', null, 0, 'record'));
     money_test_fixture($conn, 1000, $status, true);
@@ -226,6 +246,7 @@ if (function_exists('money_payment_amount')) {
 foreach (['localhost', '127.0.0.1:80', '[::1]:80', '::1', ''] as $host) {
     $_SERVER['HTTP_HOST'] = $host;
     check(booking_receipt_mail($b) === false, "Local host [$host] never sends email");
+    check(booking_payment_mail(array_replace($b, ['amount_paid' => 1000]), 500, 'GCash') === false && booking_checkin_mail($b) === false && booking_cancel_mail($b, 'guest', 0, '', 'x') === false, "Local host [$host] never sends payment, check-in or cancellation email");
 }
 if ($fakeTransport) {
     check(count($outbox) === 0, 'No local mail reaches the transport');
@@ -241,6 +262,18 @@ if ($fakeTransport) {
     $before = count($outbox);
     check(booking_receipt_mail(array_replace($b, ['email' => 'bad-address'])) === false && count($outbox) === $before, 'Invalid guest email never reaches transport');
     check(booking_receipt_mail(array_replace($b, ['booking_status' => 'Declined'])) === false && count($outbox) === $before, 'Cancelled booking never sends a payment acknowledgement');
+    $mailAccept = true;
+    $before = count($outbox);
+    check(booking_payment_mail($snapshot, 1000, 'GCash') === true && count($outbox) === $before + 1, 'Recorded payment submits a payment email to the guest');
+    check(str_contains($outbox[$before]['subject'], 'Payment received') && str_contains($outbox[$before]['body'], 'another email follows'), 'Payment email is the follow-up format, not a login or receipt');
+    $before = count($outbox);
+    check(booking_cancel_mail($snapshot, 'guest', 0, '', 'Plans changed') === true && count($outbox) === $before + 1 && str_contains($outbox[$before]['subject'], 'guest request'), 'Guest cancellation submits a cancellation email');
+    $before = count($outbox);
+    check(booking_checkin_mail($snapshot) === true && count($outbox) === $before + 1 && str_contains($outbox[$before]['subject'], 'Checked in'), 'Check-in submits a check-in email');
+    $before = count($outbox);
+    check(booking_checkout_mail($snapshot) === true && count($outbox) === $before + 1 && str_contains($outbox[$before]['subject'], 'Checked out'), 'Check-out submits a check-out email');
+    $before = count($outbox);
+    check(booking_payment_mail(array_replace($snapshot, ['booking_status' => 'Declined']), 500, 'GCash') === false && count($outbox) === $before, 'Cancelled booking never sends a payment email');
 } else {
     fwrite(STDOUT, 'SKIP transport cases: run php -d disable_functions=mail tools/test-booking-mail.php' . PHP_EOL);
 }

@@ -46,6 +46,7 @@ function money_payment_amount($value) {
 
 function money_payment_action_problem($b, $action) {
     if (!in_array($action, ['verify', 'record'], true)) return 'Choose Verify a payment or Record a payment first.';
+    if ($b['booking_status'] === 'Declined') return 'This booking was cancelled; no payment can be recorded.';
     if ($action === 'verify') {
         if (money_is_verified($b) || (float)$b['amount_paid'] > 0) return 'The initial reservation fee has already been recorded. Use Record a payment for later payments.';
         if (trim((string)($b['proof_image'] ?? '')) === '') return 'The original booking payment proof is required for verification.';
@@ -54,9 +55,8 @@ function money_payment_action_problem($b, $action) {
             return 'This booking does not have a valid stored reservation fee and total. Check the booking before verifying payment.';
         }
     } else {
-        if (!in_array($b['booking_status'], ['CheckedIn', 'CheckedOut', 'Completed'], true)) {
-            return 'Record a payment is available after check-in. Use Verify a payment before arrival.';
-        }
+        // Any live stay may settle its balance as soon as the fee is verified,
+        // including a guest who wants to pay in full before check-in.
         if (!money_is_verified($b)) return 'Verify the initial reservation fee before recording later payments.';
     }
     return '';

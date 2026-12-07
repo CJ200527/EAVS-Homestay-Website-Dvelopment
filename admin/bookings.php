@@ -18,17 +18,24 @@ if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['booking_action'],$_POST[
   $labels=['Completed'=>'Marked Completed.','CheckedIn'=>'Guest checked in.','CheckedOut'=>'Guest checked out.'];
   if(in_array($a,$allowed,true)){
     if($a==='CheckedIn'){
-      $b=$conn->query("SELECT * FROM bookings WHERE id=$id")->fetch_assoc();
+      $b=$conn->query("SELECT b.*,r.room_name FROM bookings b JOIN rooms r ON r.id=b.room_id WHERE b.id=$id")->fetch_assoc();
       if($b && !is_room_available($conn,$b['room_id'],$b['check_in'],$b['check_out'],$id)) $msg='Cannot check in: dates now overlap another confirmed booking.';
       else {
         $conn->query("UPDATE bookings SET booking_status='CheckedIn' WHERE id=$id");
         money_event($conn,$id,'status',0,null,null,null,'Guest checked in.',$actor);
-        flash($labels[$a]); header('Location: bookings.php'); exit;
+        $sent=$b ? booking_checkin_mail($b) : false;
+        flash($labels[$a].($sent?' Check-in email sent.':' Check-in email could not be sent.'));
+        header('Location: bookings.php'); exit;
       }
     } else {
       $conn->query("UPDATE bookings SET booking_status='".$conn->real_escape_string($a)."' WHERE id=$id");
       money_event($conn,$id,'status',0,null,null,null,$labels[$a],$actor);
-      flash($labels[$a] ?? 'Updated.'); header('Location: bookings.php'); exit;
+      $note='';
+      if($a==='CheckedOut'){
+        $b=$conn->query("SELECT b.*,r.room_name FROM bookings b JOIN rooms r ON r.id=b.room_id WHERE b.id=$id")->fetch_assoc();
+        if($b) $note=booking_checkout_mail($b)?' Check-out email sent.':' Check-out email could not be sent.';
+      }
+      flash(($labels[$a] ?? 'Updated.').$note); header('Location: bookings.php'); exit;
     }
   }
 }
@@ -64,8 +71,11 @@ if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['record_payment'])){
       if($res['ok']){
         $receiptBooking=$res['booking'];
         $receiptBooking['room_name']=$conn->query('SELECT room_name FROM rooms WHERE id='.(int)$receiptBooking['room_id'])->fetch_assoc()['room_name'];
-        $sent=booking_receipt_mail($receiptBooking,$res['applied'],$method);
-        flash($res['msg'].($sent ? ' Payment receipt submitted for email delivery.' : ' The payment receipt email could not be sent; use See details and Save as PNG to share a copy.'));
+        $sent=$paymentAction==='record'
+          ? booking_payment_mail($receiptBooking,$res['applied'],$method)
+          : booking_receipt_mail($receiptBooking,$res['applied'],$method);
+        $mailLabel=$paymentAction==='record'?'payment confirmation email':'payment receipt email';
+        flash($res['msg'].($sent?' The '.$mailLabel.' was submitted for delivery.':' The '.$mailLabel.' could not be sent; use See details and Save as PNG to share a copy.'));
         header('Location: bookings.php'); exit;
       }
       $msg=$res['msg'];
@@ -100,7 +110,13 @@ if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['cancel_booking'])){
       }
       if(!$msg){
         $res=money_cancel_booking($conn,$id,$reason,$method,$proof,$note,$actor,$expectedPaid);
-        if($res['ok']){ flash($res['msg']); header('Location: bookings.php'); exit; }
+        if($res['ok']){
+          $cancelBooking=$b;
+          $cancelBooking['room_name']=$conn->query('SELECT room_name FROM rooms WHERE id='.(int)$b['room_id'])->fetch_assoc()['room_name'];
+          $sent=booking_cancel_mail($cancelBooking,$reason,(float)$res['refund'],$method,$note);
+          flash($res['msg'].($sent?' Cancellation email sent.':' Cancellation email could not be sent.'));
+          header('Location: bookings.php'); exit;
+        }
         $msg=$res['msg'];
       }
       if($msg && $proof) image_delete($proof);
@@ -371,7 +387,7 @@ foreach($chips as $v=>$lbl): $cnt=$v==='all'?$kTot:($v==='verify'?$kVerify:($kMa
 <div class="modal-header eavm-head"><div><span class="eavm-eyebrow"><?php echo $clientNo; ?></span><h5 class="modal-title serif">Manage payment</h5><p class="eavm-sub"><?php echo esc($b['guest_name']); ?></p></div><button class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
 <div class="modal-body d-grid gap-3">
 <button type="button" class="booking-choice" <?php if($canVerify): ?>data-bs-toggle="modal" data-bs-target="#verify<?php echo $b['id']; ?>"<?php else: ?>disabled<?php endif; ?>><svg class="nav-ic" aria-hidden="true"><use href="#a-check"/></svg><span><b>Verify a payment</b><small><?php echo $canVerify?'Review the original proof and verify the reservation fee once.':esc($verifyProblem); ?></small></span></button>
-<button type="button" class="booking-choice" <?php if($canRecord): ?>data-bs-toggle="modal" data-bs-target="#record<?php echo $b['id']; ?>"<?php else: ?>disabled<?php endif; ?>><svg class="nav-ic" aria-hidden="true"><use href="#a-receipt"/></svg><span><b>Record a payment</b><small><?php echo $canRecord?'Enter a new payment received during or after the stay.':esc($recordProblem); ?></small></span></button>
+<button type="button" class="booking-choice" <?php if($canRecord): ?>data-bs-toggle="modal" data-bs-target="#record<?php echo $b['id']; ?>"<?php else: ?>disabled<?php endif; ?>><svg class="nav-ic" aria-hidden="true"><use href="#a-receipt"/></svg><span><b>Record a payment</b><small><?php echo $canRecord?'Enter a new payment any time after the reservation fee is verified.':esc($recordProblem); ?></small></span></button>
 </div><div class="modal-footer eavm-foot"><button class="btn btn-secondary" type="button" data-bs-dismiss="modal">Close</button></div>
 </div></div></div>
 <?php foreach(array_merge($canVerify?['verify']:[],$canRecord?['record']:[]) as $payMode):
@@ -381,7 +397,7 @@ foreach($chips as $v=>$lbl): $cnt=$v==='all'?$kTot:($v==='verify'?$kVerify:($kMa
 ?>
 <div class="modal fade" id="<?php echo $payId; ?>" tabindex="-1" <?php echo $payReopen?'data-auto-open':''; ?> aria-label="<?php echo $payTitle; ?>"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable eavm"><div class="modal-content">
 <div class="modal-header eavm-head"><span class="eavm-head__ic" aria-hidden="true"><svg class="nav-ic"><use href="#<?php echo $payMode==='verify'?'a-check':'a-receipt'; ?>"/></svg></span><div class="eavm-head__text"><span class="eavm-eyebrow"><?php echo $clientNo; ?></span><h5 class="modal-title serif"><?php echo $payTitle; ?></h5><p class="eavm-sub"><?php echo esc($b['guest_name']); ?></p></div><button class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
-<form method="post" enctype="multipart/form-data" class="payment-form" data-payment-form data-guard="1" data-guard-title="<?php echo $payTitle; ?>" data-guard-msg="Confirm that this money was actually received. After saving, the amount, method, proof and note cannot be edited. This adds a permanent payment history entry and attempts to email a receipt. The original booking proof stays unchanged."><div class="modal-body">
+<form method="post" enctype="multipart/form-data" class="payment-form" data-payment-form data-guard="1" data-guard-title="<?php echo $payTitle; ?>" data-guard-msg="Confirm that this money was actually received. After saving, the amount, method, proof and note cannot be edited. This adds a permanent payment history entry and emails the guest a copy. The original booking proof stays unchanged."><div class="modal-body">
 <input type="hidden" name="record_payment" value="<?php echo $b['id']; ?>">
 <input type="hidden" name="payment_action" value="<?php echo $payMode; ?>">
 <input type="hidden" name="booking_csrf" value="<?php echo esc($bookingCsrf); ?>">
