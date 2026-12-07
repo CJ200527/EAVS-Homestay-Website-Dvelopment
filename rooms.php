@@ -61,7 +61,7 @@ $minPrice = $rooms ? min(array_map(fn($r)=>(float)$r['price_per_night'], $rooms)
         <?php if(room_cover($r)): ?><img class="stay-card__img stay-card__img--main" src="<?php echo esc(room_cover($r)); ?>" alt="<?php echo esc($r['room_name']); ?>" loading="lazy" decoding="async"><?php else: ?><span class="room-photo-empty">Photo coming soon</span><?php endif; ?>
         <?php if($altPhoto): ?><img class="stay-card__img stay-card__img--alt" src="<?php echo esc($altPhoto); ?>" alt="" loading="lazy" decoding="async"><?php endif; ?>
         <span class="stay-card__price"><b><?php echo peso($r['price_per_night']); ?></b><small>/night</small></span>
-        <?php if($perk): ?><span class="stay-card__badge <?php echo $isScooter?'scooter-perk':''; ?>"><?php echo room_amenity_icon($isScooter ? 'Scooter' : 'Perk'); ?> <?php echo $isScooter ? 'Free scooter' : 'Perk included'; ?></span><?php endif; ?>
+        <?php if($perk && !$isScooter): ?><span class="stay-card__badge"><?php echo room_amenity_icon('Perk'); ?> Perk included</span><?php endif; ?>
       </a>
       <div class="stay-card__body">
         <h3 class="serif"><a href="room-details.php?id=<?php echo (int)$r['id']; ?>"><?php echo esc($r['room_name']); ?></a></h3>

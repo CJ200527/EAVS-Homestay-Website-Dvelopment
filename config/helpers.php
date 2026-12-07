@@ -12,7 +12,7 @@ const HOLD_HOURS = 24;   // unverified bookings release their dates after this
 // which is a single value that matches no row and silently disables the guard.
 const BLOCKING_STATUSES = ['Confirmed', 'CheckedIn'];
 function blocking_status_sql() { return "'" . implode("','", BLOCKING_STATUSES) . "'"; }
-const APP_VERSION = '0.24.10';
+const APP_VERSION = '0.24.16';
 
 // ---- System settings (admin Settings page; DB overrides the constants above) --
 function settings_all() {
@@ -161,7 +161,7 @@ function room_amenity_catalog() {
         'tv' => '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
         'wifi' => '<path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 16a5.5 5.5 0 0 1 7 0"/><circle cx="12" cy="20" r="1"/>',
         'water' => '<path d="M12 2S5 10 5 15a7 7 0 0 0 14 0c0-5-7-13-7-13Z M9 15a3 3 0 0 0 3 3"/>',
-        'dining' => '<circle cx="12" cy="12" r="5"/><path d="M2 3v6a2 2 0 0 0 4 0V3M4 3v18M22 21V3c-3 2-3 7 0 9"/>',
+        'dining' => '<circle cx="12" cy="12" r="5"/><path class="dining-fork" d="M2 3v6a2 2 0 0 0 4 0V3M4 3v18"/><path class="dining-knife" d="M22 21V3c-3 2-3 7 0 9"/>',
         'fridge' => '<rect x="5" y="2" width="14" height="19" rx="2"/><path d="M5 9h14M8 5v1M8 12v3M8 21v1M16 21v1"/>',
         'scooter' => '<circle cx="5" cy="17" r="3"/><circle cx="19" cy="17" r="3"/><path d="M8 17h5a3 3 0 0 0 3-3V5h-3M16 5l3 12M3 14v-2h8v5M5 9h5"/>',
         'parking' => '<path d="m5 7 2-4h10l2 4 2 3v8H3v-8l2-3Z M5 7h14M3 14h18M5 18v3M19 18v3M6 11h2M16 11h2"/>',

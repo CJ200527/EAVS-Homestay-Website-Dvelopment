@@ -74,8 +74,8 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
 <title><?php echo htmlspecialchars($title); ?> - EAV's Admin</title>
 <link rel="icon" href="../assets/images/logo.jpg">
 <link href="../assets/vendor/bootstrap.min.css?v=20251017" rel="stylesheet">
-<link href="../assets/css/admin.css?v=20261207l" rel="stylesheet">
-<link href="../assets/css/uploads.css?v=20261207l" rel="stylesheet">
+<link href="../assets/css/admin.css?v=20261208b" rel="stylesheet">
+<link href="../assets/css/uploads.css?v=20261208b" rel="stylesheet">
 <link href="../assets/css/reports.css?v=20261121" rel="stylesheet">
 </head><body<?php $bc=trim(($navi?'navi':($glass?'glass-dash':'')).($theme?' theme-'.$theme:'').($reduce_motion?' reduce-motion':'')); echo $bc?' class="'.$bc.'"':''; ?>>
 <?php if($glass && !$navi): ?><div class="glass-bg"></div><?php endif; ?>
@@ -106,6 +106,7 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
 <symbol id="a-in" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></symbol>
 <symbol id="a-out2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></symbol>
 <symbol id="a-flag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></symbol>
+<symbol id="a-cancel-booking" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M9 13l6 5M15 13l-6 5"/></symbol>
 <symbol id="a-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></symbol>
 <symbol id="a-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></symbol>
 <symbol id="a-hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/></symbol>
@@ -184,24 +185,24 @@ $GLOBALS['strip_notif_n']=$notif_n; $GLOBALS['strip_notif_items']=$notif_items;
 function admin_shell_close() { ?>
 </div></div>
 <script src="../assets/vendor/bootstrap.bundle.min.js?v=20251017"></script>
-<script src="../assets/js/admin.js?v=20261207l"></script>
-<script src="../assets/js/uploads.js?v=20261207l"></script>
+<script src="../assets/js/admin.js?v=20261208b"></script>
+<script src="../assets/js/uploads.js?v=20261208b"></script>
 <script src="../assets/js/chime.js?v=20261206m"></script>
 <!-- Two-step guard: form[data-guard="1|2"] -> confirm -> (own password) -> submit. JS in admin.js. -->
-<div class="modal fade" id="guard1" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
-<div class="modal-header"><h5 class="modal-title serif" id="guard1Title">Please confirm</h5><button class="btn-close" data-bs-dismiss="modal" type="button"></button></div>
-<div class="modal-body"><p id="guard1Msg" class="mb-0"></p></div>
-<div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button class="btn btn-ocean" id="guardContinue" type="button" style="background:#0A4A7A;color:#fff">Continue</button></div>
+<div class="modal fade" id="guard1" tabindex="-1" aria-labelledby="guard1Title" aria-describedby="guard1Msg" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable eavm eavm-sm confirmation-dialog"><div class="modal-content">
+<div class="modal-header eavm-head"><span class="eavm-head__ic" aria-hidden="true"><svg class="nav-ic"><use href="#a-check"/></svg></span><div class="eavm-head__text"><span class="eavm-eyebrow">Review action</span><h5 class="modal-title serif" id="guard1Title">Please confirm</h5></div><button class="btn-close" data-bs-dismiss="modal" type="button" aria-label="Close confirmation"></button></div>
+<div class="modal-body eavm-body"><p id="guard1Msg" class="mb-3"></p><button class="booking-choice confirmation-card" id="guardContinue" type="button" aria-labelledby="guardContinueLabel" aria-describedby="guardContinueHint"><svg class="nav-ic" aria-hidden="true"><use id="guardActionIcon" href="#a-check"/></svg><span><span class="fw-bold d-block" id="guardContinueLabel">Continue</span><small id="guardContinueHint">Proceed with this action.</small></span></button></div>
+<div class="modal-footer eavm-foot"><button class="btn btn-secondary ms-auto" data-bs-dismiss="modal" type="button">Cancel</button></div>
 </div></div></div>
-<div class="modal fade" id="guard2" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+<div class="modal fade" id="guard2" tabindex="-1" aria-labelledby="guard2Title" aria-describedby="guard2Context" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable eavm eavm-sm confirmation-dialog"><div class="modal-content">
 <form id="guardPassForm" autocomplete="off">
-<div class="modal-header"><h5 class="modal-title serif"><svg class="nav-ic me-1"><use href="#a-lock"/></svg> Confirm with your password</h5><button class="btn-close" data-bs-dismiss="modal" type="button"></button></div>
-<div class="modal-body">
-<p class="mb-1">You are about to: <b id="guard2Target"></b></p>
-<p class="text-muted small">Enter the password of the account you are signed in with. Nothing changes if it is wrong.</p>
-<div class="input-group"><input type="password" class="form-control" id="guardPass" placeholder="Your admin password" autocomplete="current-password"><button class="btn btn-outline-secondary" type="button" data-toggle-pass="guardPass" aria-label="Show password"><svg class="nav-ic"><use href="#a-eye"/></svg></button></div>
-</div>
-<div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button><button class="btn btn-danger" type="submit">Confirm</button></div>
+<div class="modal-header eavm-head"><span class="eavm-head__ic" aria-hidden="true"><svg class="nav-ic"><use href="#a-lock"/></svg></span><div class="eavm-head__text"><span class="eavm-eyebrow">Security check</span><h5 class="modal-title serif" id="guard2Title">Confirm with your password</h5></div><button class="btn-close" data-bs-dismiss="modal" type="button" aria-label="Close password confirmation"></button></div>
+<div class="modal-body eavm-body">
+<p class="eavm-note confirmation-context mb-3" id="guard2Context">You are about to: <b id="guard2Target"></b></p>
+<p class="text-muted small" id="guardPassHint">Enter the password of the account you are signed in with. Nothing changes if it is wrong.</p>
+<div class="eavm-field"><label class="form-label" for="guardPass">Your admin password</label><div class="input-group"><input type="password" class="form-control" id="guardPass" placeholder="Your admin password" autocomplete="current-password" aria-describedby="guardPassHint"><button class="btn btn-outline-secondary" type="button" data-toggle-pass="guardPass" aria-label="Show password"><svg class="nav-ic" aria-hidden="true"><use href="#a-eye"/></svg></button></div></div>
+<button class="booking-choice confirmation-card mt-3" type="submit"><svg class="nav-ic" aria-hidden="true"><use href="#a-lock"/></svg><span><b>Confirm action</b><small>Verify your password and apply the action above.</small></span></button></div>
+<div class="modal-footer eavm-foot"><button class="btn btn-secondary ms-auto" data-bs-dismiss="modal" type="button">Cancel</button></div>
 </form>
 </div></div></div>
 <?php $brief = $GLOBALS['eavBrief'] ?? null; if ($brief): ?>

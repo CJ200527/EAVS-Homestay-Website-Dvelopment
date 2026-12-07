@@ -1624,3 +1624,66 @@ body.theme-paper .head-strip .ad-user:focus-visible .avatar{outline:2px solid va
 @media(max-width:860px){
   .head-strip .ad-user .avatar{width:36px;height:36px;flex:0 0 36px;font-size:.9rem;}
 }
+body.theme-paper .booking-choice{display:flex;align-items:flex-start;gap:.9rem;width:100%;padding:1rem;text-align:left;background:var(--pp-paper);color:var(--pp-ink);border:1px solid var(--pp-line);border-radius:14px;font:inherit;}
+body.theme-paper .booking-choice .nav-ic{flex:0 0 24px;width:24px;height:24px;color:var(--pp-ocean);}
+body.theme-paper .booking-choice span{min-width:0;}
+body.theme-paper .booking-choice b,body.theme-paper .booking-choice small{display:block;}
+body.theme-paper .booking-choice small{margin-top:.3rem;font-size:.82rem;line-height:1.5;color:var(--pp-muted);white-space:normal;}
+body.theme-paper .booking-choice:not(:disabled):hover{background:var(--cream);border-color:var(--pp-ocean);}
+body.theme-paper .booking-choice:focus-visible{outline:2px solid var(--pp-ocean);outline-offset:3px;}
+body.theme-paper .booking-choice:disabled{opacity:.6;cursor:not-allowed;}
+
+/* Approved action cards and booking-only editor/payment fields. */
+body.theme-paper .confirmation-dialog .eavm-head,
+body.theme-paper .confirmation-dialog .eavm-body{background:var(--cream,#FFF8EC);}
+body.theme-paper .confirmation-dialog .eavm-head__ic{color:var(--pp-ocean);background:rgba(10,74,122,.07);border:1px solid rgba(10,74,122,.15);box-shadow:none;}
+body.theme-paper .confirmation-dialog .confirmation-context{border-color:rgba(10,74,122,.25);background:var(--pp-paper);color:var(--pp-ink);overflow-wrap:anywhere;}
+body.theme-paper .confirmation-dialog #guard1Msg{line-height:1.55;overflow-wrap:anywhere;}
+body.theme-paper .confirmation-card{display:flex;align-items:flex-start;gap:14px;width:100%;min-width:0;padding:16px;text-align:left;white-space:normal;overflow-wrap:anywhere;border:1px solid rgba(10,74,122,.35);border-radius:14px;background:var(--pp-paper);color:var(--pp-ink);font:inherit;cursor:pointer;}
+body.theme-paper .confirmation-card>span{flex:1 1 auto;min-width:0;}
+body.theme-paper .confirmation-card .nav-ic{flex:0 0 24px;width:24px;height:24px;color:var(--pp-ocean);}
+body.theme-paper .confirmation-card b,
+body.theme-paper .confirmation-card strong{display:block;}
+body.theme-paper .confirmation-card small{display:block;margin-top:5px;font-size:.82rem;line-height:1.5;color:var(--pp-muted);}
+body.theme-paper .confirmation-card:not(:disabled):hover{border-color:var(--pp-ocean);background:var(--cream,#FFF8EC);}
+body.theme-paper .confirmation-card:focus-visible{outline:2px solid var(--pp-ocean);outline-offset:3px;}
+body.theme-paper .confirmation-card--danger,
+body.theme-paper .confirmation-card--danger:not(:disabled):hover{border-color:rgba(179,70,47,.5);color:var(--pp-red);}
+body.theme-paper .confirmation-card--danger .nav-ic{color:var(--pp-red);}
+body.theme-paper .confirmation-card--danger:focus-visible{outline-color:var(--pp-red);}
+
+body.theme-paper [data-booking-editor] .form-control:not([readonly]):not(:disabled),
+body.theme-paper [data-booking-editor] .form-select:not(:disabled){background-color:#F0F7FB;border-color:#7BA6C3;color:var(--pp-ink);}
+body.theme-paper [data-booking-editor] .form-control:not([readonly]):not(:disabled):focus,
+body.theme-paper [data-booking-editor] .form-select:not(:disabled):focus{background-color:#F8FCFF;border-color:var(--pp-ocean-2);box-shadow:0 0 0 3px rgba(14,107,168,.16);}
+body.theme-paper [data-booking-editor] .form-control[readonly],
+body.theme-paper [data-booking-editor] .form-control:disabled,
+body.theme-paper [data-booking-editor] .form-select:disabled{background-color:#F4F1EA;border-color:var(--pp-line);color:#5C6469;opacity:1;}
+body.theme-paper [data-booking-editor] .edit-field-key{display:block;margin:0 0 14px;font-size:.76rem;line-height:1.5;color:var(--pp-ocean);}
+
+body.theme-paper .payment-form{display:flex;flex-direction:column;min-width:0;}
+body.theme-paper .payment-form>.modal-body{display:flex;flex-direction:column;gap:18px;}
+body.theme-paper .payment-form .payment-field{flex-shrink:0;}
+body.theme-paper .payment-form .payment-field{display:flex;flex-direction:column;gap:7px;width:100%;min-width:0;}
+body.theme-paper .payment-form .payment-field>.form-label{margin-bottom:0;}
+body.theme-paper .payment-proof{display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;min-width:0;padding:12px;border:1px solid var(--pp-line);border-radius:14px;background:#F4F1EA;}
+body.theme-paper .payment-proof a{display:block;width:100%;text-align:center;overflow-wrap:anywhere;}
+body.theme-paper .payment-proof img{display:block;width:100%;height:auto;max-height:240px;object-fit:contain;margin-inline:auto;border-radius:8px;}
+body.theme-paper .payment-proof a:focus-visible{outline:2px solid var(--pp-ocean);outline-offset:3px;border-radius:8px;}
+body.theme-paper .payment-proof-empty{display:grid;place-items:center;min-height:112px;width:100%;padding:20px;border:1px dashed var(--pp-line);border-radius:12px;background:var(--pp-paper-2);text-align:center;color:var(--pp-muted);font-size:.82rem;line-height:1.5;}
+body.theme-paper .payment-amount{display:flex;align-items:center;min-width:0;width:100%;border:1px solid #7BA6C3;border-radius:12px;background:#F0F7FB;overflow:hidden;}
+body.theme-paper .payment-amount .payment-currency{flex:0 0 auto;padding-left:14px;color:var(--pp-ocean);font:1.5rem Georgia,serif;}
+body.theme-paper .payment-amount input[data-payment-amount]{flex:1 1 auto;min-width:0;width:100%;padding:12px 14px 12px 8px;border:0;border-radius:0;background:transparent;color:var(--pp-ink);font:1.5rem/1.3 Georgia,serif;box-shadow:none;}
+body.theme-paper .payment-amount:focus-within{border-color:var(--pp-ocean-2);box-shadow:0 0 0 3px rgba(14,107,168,.16);}
+body.theme-paper .payment-amount input[data-payment-amount]:focus{outline:none;box-shadow:none;}
+body.theme-paper .payment-upload .upload-preview{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;width:100%;min-width:0;}
+body.theme-paper .payment-upload .upload-tile{flex:0 1 320px;width:min(100%,320px);max-width:100%;margin-inline:auto;}
+body.theme-paper .payment-upload .upload-tile img{display:block;width:100%;height:auto;max-height:240px;object-fit:contain;background:#F4F1EA;}
+body.theme-paper .payment-form textarea{min-height:112px;resize:vertical;}
+body.theme-paper .payment-summary{padding:10px 12px;border:1px solid rgba(10,74,122,.18);border-radius:10px;background:#EEF5F8;color:var(--pp-ink);font-size:.8rem;line-height:1.5;overflow-wrap:anywhere;}
+body.theme-paper .cancel-options{display:flex;flex-direction:column;gap:10px;min-width:0;}
+body.theme-paper .cancel-options label.booking-choice{align-items:flex-start;min-width:0;margin:0;cursor:pointer;overflow-wrap:anywhere;}
+body.theme-paper .cancel-options label.booking-choice input[type="radio"]{flex:0 0 auto;width:17px;height:17px;margin:3px 0 0;accent-color:var(--pp-ocean);}
+body.theme-paper .cancel-options label.booking-choice>span{flex:1 1 auto;min-width:0;}
+body.theme-paper .cancel-options label.booking-choice:has(input:checked){border-color:var(--pp-ocean);background:#F0F7FB;}
+body.theme-paper .cancel-options label.booking-choice:has(input:focus-visible){outline:2px solid var(--pp-ocean);outline-offset:3px;}

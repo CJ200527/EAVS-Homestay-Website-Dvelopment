@@ -36,38 +36,94 @@ function money_event($conn, $booking_id, $kind, $amount = 0, $method = null, $re
     return $st->execute();
 }
 
+function money_payment_amount($value) {
+    if (!is_string($value)) return null;
+    $value = trim($value);
+    if (!preg_match('/^(?:[0-9]+|[1-9][0-9]{0,2}(?:,[0-9]{3})+)(?:\.[0-9]{1,2})?$/D', $value)) return null;
+    $amount = (float)str_replace(',', '', $value);
+    return is_finite($amount) ? $amount : null;
+}
+
+function money_payment_action_problem($b, $action) {
+    if (!in_array($action, ['verify', 'record'], true)) return 'Choose Verify a payment or Record a payment first.';
+    if ($action === 'verify') {
+        if (money_is_verified($b) || (float)$b['amount_paid'] > 0) return 'The initial reservation fee has already been recorded. Use Record a payment for later payments.';
+        if (trim((string)($b['proof_image'] ?? '')) === '') return 'The original booking payment proof is required for verification.';
+        if (!is_numeric($b['reservation_fee'] ?? null) || !is_finite((float)$b['reservation_fee']) || (float)$b['reservation_fee'] <= 0
+            || !is_numeric($b['total_amount'] ?? null) || !is_finite((float)$b['total_amount']) || (float)$b['total_amount'] <= 0) {
+            return 'This booking does not have a valid stored reservation fee and total. Check the booking before verifying payment.';
+        }
+    } else {
+        if (!in_array($b['booking_status'], ['CheckedIn', 'CheckedOut', 'Completed'], true)) {
+            return 'Record a payment is available after check-in. Use Verify a payment before arrival.';
+        }
+        if (!money_is_verified($b)) return 'Verify the initial reservation fee before recording later payments.';
+    }
+    return '';
+}
+
 /* ---- staff verifies / records a payment ----------------------------------- */
-function money_record_payment($conn, $id, $amount, $method, $reference, $proof, $note, $actor, $when = null, $expectedPaid = null) {
+function money_record_payment($conn, $id, $amount, $method, $reference, $proof, $note, $actor, $when = null, $expectedPaid = null, $action = null) {
     $amount = round((float)$amount, 2);
     if ($amount <= 0) return ['ok' => false, 'msg' => 'Enter an amount greater than zero.'];
+    if ($action !== null && !in_array($method, ['GCash', 'Bank'], true)) return ['ok' => false, 'msg' => 'Choose GCash or Bank transfer.'];
     if (!in_array($method, ['Cash', 'GCash', 'Maya', 'Bank'], true)) $method = 'Cash';
 
-    $conn->begin_transaction();
-    $st = $conn->prepare("SELECT * FROM bookings WHERE id=? FOR UPDATE");
-    $st->bind_param('i', $id); $st->execute();
-    $b = $st->get_result()->fetch_assoc();
-    if (!$b) { $conn->rollback(); return ['ok' => false, 'msg' => 'Booking not found.']; }
-    if ($b['booking_status'] === 'Declined') { $conn->rollback(); return ['ok' => false, 'msg' => 'This booking was cancelled; no payment can be recorded.']; }
-    if ($expectedPaid !== null && abs((float)$b['amount_paid'] - (float)$expectedPaid) > 0.004) {
+    try {
+        $conn->begin_transaction();
+        $st = $conn->prepare("SELECT * FROM bookings WHERE id=? FOR UPDATE");
+        $st->bind_param('i', $id); $st->execute();
+        $b = $st->get_result()->fetch_assoc();
+        if (!$b) { $conn->rollback(); return ['ok' => false, 'msg' => 'Booking not found.']; }
+        if ($b['booking_status'] === 'Declined') { $conn->rollback(); return ['ok' => false, 'msg' => 'This booking was cancelled; no payment can be recorded.']; }
+        if ($action !== null && ($problem = money_payment_action_problem($b, $action)) !== '') {
+            $conn->rollback();
+            return ['ok' => false, 'msg' => $problem];
+        }
+        if ($expectedPaid !== null && abs((float)$b['amount_paid'] - (float)$expectedPaid) > 0.004) {
+            $conn->rollback();
+            return ['ok' => false, 'msg' => 'Payment history changed. Refresh and check the recorded payments before trying again.'];
+        }
+        if ($action === 'verify') {
+            $fee = round(min((float)$b['reservation_fee'], (float)$b['total_amount']), 2);
+            if (abs($amount - $fee) > 0.004) {
+                $conn->rollback();
+                return ['ok' => false, 'msg' => 'Verify exactly the stored reservation fee of ' . peso($fee) . '.'];
+            }
+            if ($proof !== null) {
+                $conn->rollback();
+                return ['ok' => false, 'msg' => 'Verification must use the original booking proof, not a replacement upload.'];
+            }
+            $proof = $b['proof_image'];
+        } elseif ($action === 'record' && (trim((string)$proof) === '' || $proof === $b['proof_image'])) {
+            $conn->rollback();
+            return ['ok' => false, 'msg' => 'Upload fresh payment proof for this new payment.'];
+        }
+
+        $balance = money_balance($b);
+        if ($balance <= 0.004) { $conn->rollback(); return ['ok' => false, 'msg' => 'This booking is already fully paid.']; }
+        $applied = min($amount, $balance);
+        $newPaid = round((float)$b['amount_paid'] + $applied, 2);
+        $newStatus = money_status($newPaid, $b['total_amount']);
+
+        // The original booking proof is immutable; later uploads belong to events only.
+        $up = $conn->prepare("UPDATE bookings SET amount_paid=?, payment_status=?, payment_verified_at=COALESCE(payment_verified_at,NOW()), hold_expires_at=NULL WHERE id=?");
+        $up->bind_param('dsi', $newPaid, $newStatus, $id);
+        if (!$up->execute()) { $conn->rollback(); return ['ok' => false, 'msg' => 'Could not update the booking.']; }
+
+        if ($action !== null) $note = ($action === 'verify' ? 'Payment verified.' : 'Payment recorded.') . ($note ? ' ' . $note : '');
+        if (!money_event($conn, $id, 'payment', $applied, $method, $reference, $proof, $note ?: 'Payment received and verified by staff.', $actor, $when)) {
+            $conn->rollback();
+            return ['ok' => false, 'msg' => 'Could not save payment history. Nothing was recorded.'];
+        }
+        $st = $conn->prepare('SELECT * FROM bookings WHERE id=?');
+        $st->bind_param('i', $id); $st->execute();
+        $receiptBooking = $st->get_result()->fetch_assoc(); $st->close();
+        $conn->commit();
+    } catch (mysqli_sql_exception $e) {
         $conn->rollback();
-        return ['ok' => false, 'msg' => 'Payment history changed. Refresh and check the recorded payments before trying again.'];
+        return ['ok' => false, 'msg' => 'Could not save the payment. Nothing was recorded. Refresh and try again.'];
     }
-
-    $balance = money_balance($b);
-    if ($balance <= 0.004) { $conn->rollback(); return ['ok' => false, 'msg' => 'This booking is already fully paid.']; }
-    $applied = min($amount, $balance);
-    $newPaid = round((float)$b['amount_paid'] + $applied, 2);
-    $newStatus = money_status($newPaid, $b['total_amount']);
-
-    $up = $conn->prepare("UPDATE bookings SET amount_paid=?, payment_status=?, payment_verified_at=COALESCE(payment_verified_at,NOW()), hold_expires_at=NULL, proof_image=COALESCE(?,proof_image) WHERE id=?");
-    $up->bind_param('dssi', $newPaid, $newStatus, $proof, $id);
-    if (!$up->execute()) { $conn->rollback(); return ['ok' => false, 'msg' => 'Could not update the booking.']; }
-
-    money_event($conn, $id, 'payment', $applied, $method, $reference, $proof, $note ?: 'Payment received and verified by staff.', $actor, $when);
-    $st = $conn->prepare('SELECT * FROM bookings WHERE id=?');
-    $st->bind_param('i', $id); $st->execute();
-    $receiptBooking = $st->get_result()->fetch_assoc(); $st->close();
-    $conn->commit();
 
     $msg = 'Payment of ' . peso($applied) . ' recorded.';
     if ($applied < $amount) $msg .= ' The amount was capped at the remaining balance.';
@@ -78,36 +134,58 @@ function money_record_payment($conn, $id, $amount, $method, $reference, $proof, 
 /* ---- cancel + refund ------------------------------------------------------- */
 // guest cancel  -> refund everything above the non-refundable reservation fee
 // homestay cancel -> refund everything actually paid
-function money_cancel_booking($conn, $id, $reason, $method, $reference, $note, $actor) {
+// Fifth argument is an uploaded proof path, not a refund reference.
+function money_cancel_booking($conn, $id, $reason, $method, $proof, $note, $actor, $expectedPaid = null) {
     if (!in_array($reason, ['guest', 'homestay'], true)) $reason = 'guest';
-    if (!in_array($method, ['Cash', 'GCash', 'Maya', 'Bank'], true)) $method = 'Cash';
+    $note = trim((string)$note);
+    if (preg_match('/\A.{1,200}\z/us', $note) !== 1) return ['ok' => false, 'msg' => 'Enter a cancellation reason note of 1 to 200 characters.'];
 
-    $conn->begin_transaction();
-    $st = $conn->prepare("SELECT * FROM bookings WHERE id=? FOR UPDATE");
-    $st->bind_param('i', $id); $st->execute();
-    $b = $st->get_result()->fetch_assoc();
-    if (!$b) { $conn->rollback(); return ['ok' => false, 'msg' => 'Booking not found.']; }
-    if ($b['booking_status'] === 'Declined') { $conn->rollback(); return ['ok' => false, 'msg' => 'This booking is already cancelled.']; }
+    try {
+        $conn->begin_transaction();
+        $st = $conn->prepare("SELECT * FROM bookings WHERE id=? FOR UPDATE");
+        $st->bind_param('i', $id); $st->execute();
+        $b = $st->get_result()->fetch_assoc();
+        if (!$b) { $conn->rollback(); return ['ok' => false, 'msg' => 'Booking not found.']; }
+        if ($b['booking_status'] === 'Declined') { $conn->rollback(); return ['ok' => false, 'msg' => 'This booking is already cancelled.']; }
+        if (!in_array($b['booking_status'], ['Confirmed', 'CheckedIn'], true)) {
+            $conn->rollback();
+            return ['ok' => false, 'msg' => 'Only a confirmed or checked-in stay can be cancelled. This stay is already finished.'];
+        }
+        if ($expectedPaid !== null && abs((float)$b['amount_paid'] - (float)$expectedPaid) > 0.004) {
+            $conn->rollback();
+            return ['ok' => false, 'msg' => 'Payment history changed. Refresh and check the refund before trying again.'];
+        }
 
-    $paid = (float)$b['amount_paid'];
-    $refund = $reason === 'homestay' ? $paid : refundable_on_cancel($b['total_amount'], $paid, $b['reservation_fee'] ?? null);
-    $refund = round($refund, 2);
+        $paid = (float)$b['amount_paid'];
+        $refund = $reason === 'homestay' ? $paid : refundable_on_cancel($b['total_amount'], $paid, $b['reservation_fee']);
+        $refund = round($refund, 2);
+        if ($refund > 0) {
+            if (!is_owner()) { $conn->rollback(); return ['ok' => false, 'msg' => 'Only the owner can issue a refund. Ask the owner to sign in.']; }
+            if (!in_array($method, ['GCash', 'Bank'], true)) { $conn->rollback(); return ['ok' => false, 'msg' => 'Choose GCash or Bank transfer for the refund.']; }
+            if (trim((string)$proof) === '') { $conn->rollback(); return ['ok' => false, 'msg' => 'Upload proof of the refund.']; }
+        }
 
-    if ($refund > 0 && !is_owner()) { $conn->rollback(); return ['ok' => false, 'msg' => 'Only the owner can issue a refund. Ask the owner to sign in.']; }
+        $newPaid = round($paid - $refund, 2);
+        $newStatus = money_status($newPaid, $b['total_amount']);
+        $up = $conn->prepare("UPDATE bookings SET amount_paid=?, payment_status=?, booking_status='Declined', cancel_reason=? WHERE id=?");
+        $up->bind_param('dssi', $newPaid, $newStatus, $reason, $id);
+        if (!$up->execute()) { $conn->rollback(); return ['ok' => false, 'msg' => 'Could not cancel the booking.']; }
 
-    $newPaid = round($paid - $refund, 2);
-    $newStatus = money_status($newPaid, $b['total_amount']);
-    $up = $conn->prepare("UPDATE bookings SET amount_paid=?, payment_status=?, booking_status='Declined', cancel_reason=? WHERE id=?");
-    $up->bind_param('dssi', $newPaid, $newStatus, $reason, $id);
-    if (!$up->execute()) { $conn->rollback(); return ['ok' => false, 'msg' => 'Could not cancel the booking.']; }
-
-    if ($refund > 0) {
-        money_event($conn, $id, 'refund', -$refund, $method, $reference, null, $note ?: 'Refund issued by staff.', $actor);
+        if ($refund > 0 && !money_event($conn, $id, 'refund', -$refund, $method, null, $proof, $note, $actor)) {
+            $conn->rollback();
+            return ['ok' => false, 'msg' => 'Could not save refund history. Nothing was changed.'];
+        }
+        $label = $reason === 'homestay' ? 'Cancelled by the homestay' : 'Cancelled at the guest request';
+        $tail = $refund > 0 ? ' Refunded ' . peso($refund) . ' via ' . $method . '.' : ' Nothing refundable.';
+        if (!money_event($conn, $id, 'status', 0, null, null, null, $label . '.' . $tail . ' Reason: ' . $note, $actor)) {
+            $conn->rollback();
+            return ['ok' => false, 'msg' => 'Could not save cancellation history. Nothing was changed.'];
+        }
+        $conn->commit();
+    } catch (mysqli_sql_exception $e) {
+        $conn->rollback();
+        return ['ok' => false, 'msg' => 'Could not cancel the booking. Nothing was changed. Refresh and try again.'];
     }
-    $label = $reason === 'homestay' ? 'Cancelled by the homestay' : 'Cancelled at the guest request';
-    $tail = $refund > 0 ? ' Refunded ' . peso($refund) . ' via ' . $method . ($reference ? ' (ref ' . $reference . ')' : '') . '.' : ' Nothing refundable.';
-    money_event($conn, $id, 'status', 0, null, null, null, $label . '.' . $tail, $actor);
-    $conn->commit();
 
     return ['ok' => true, 'refund' => $refund, 'paid' => $newPaid, 'msg' => $label . '.' . $tail];
 }

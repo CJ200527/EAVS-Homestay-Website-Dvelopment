@@ -23,9 +23,11 @@ function harness(reduce = false) {
     rides.push(animation); return animation;
   };
   perk.querySelector = () => icon;
+  const outsidePerk = element({ left: 10, right: 210, bottom: 100 });
+  outsidePerk.querySelector = () => icon;
   const preference = { matches: reduce, addEventListener(type, fn) { this.changed = fn; } };
   const document = { documentElement: { clientHeight: 800 },
-    querySelectorAll: selector => selector === '[data-motion]' ? [block] : selector === '.scooter-perk' ? [perk] : [] };
+    querySelectorAll: selector => selector === '[data-motion]' ? [block] : selector === '.scooter-perk' ? [perk, outsidePerk] : selector === '[data-offers] .scooter-perk' ? [perk] : [] };
   function Observer(callback) {
     this.observe = item => { this.item = item; };
     this.unobserve = () => { this.done = true; };
@@ -36,8 +38,15 @@ function harness(reduce = false) {
   vm.runInNewContext(source, { document, IntersectionObserver: Observer,
     window: { innerHeight: 800, IntersectionObserver: Observer, matchMedia: () => preference,
       setTimeout: fn => timers.push(fn), requestAnimationFrame() {} } });
-  return { block, perk, icon, rides, timers, observers, preference };
+  return { block, perk, outsidePerk, icon, rides, timers, observers, preference };
 }
+
+test('only What We Offer scooters receive animation handlers', () => {
+  const h = harness();
+  assert.equal(typeof h.perk.listeners.pointerenter, 'function');
+  assert.deepEqual(Object.keys(h.outsidePerk.listeners), []);
+  assert.equal(h.outsidePerk.classList.contains('scooter-ready'), false);
+});
 
 test('slow scrolling still reveals a section when it enters, not after a page-load timer', () => {
   const h = harness(); h.timers.forEach(fn => fn());

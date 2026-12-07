@@ -86,7 +86,7 @@ foreach ($siteRooms as $sr) $roomMedia[(int)$sr['id']] = room_media_groups($conn
         <div class="offer-photo-controls" hidden><button type="button" data-photo-step="-1" aria-label="Previous room photo">←</button><span data-photo-count></span><button type="button" data-photo-step="1" aria-label="Next room photo">→</button></div>
       </div>
       <div class="offer-copy"><span class="kicker">Included in this unit</span><h3 class="serif"><?php echo esc($sr['room_name']); ?></h3>
-        <div class="offer-amenities"><?php foreach($amen as $a): ?><div class="amenity"><div class="ic"><?php echo room_amenity_icon($a['label'],$a['icon']); ?></div><b><?php echo esc($a['label']); ?></b></div><?php endforeach; ?></div>
+        <div class="offer-amenities"><?php foreach($amen as $a): ?><div class="amenity" data-amenity-icon="<?php echo esc($a['icon']); ?>"><div class="ic"><?php echo room_amenity_icon($a['label'],$a['icon']); ?></div><b><?php echo esc($a['label']); ?></b></div><?php endforeach; ?></div>
         <?php if(!$amen): ?><p class="text-muted">Amenities have not been listed for this room. Please ask us before booking.</p><?php endif; ?>
         <?php if($perk): ?><p class="perk-note <?php echo stripos($perk,'scooter')!==false?'scooter-perk':''; ?>"><span><?php echo room_amenity_icon($perk); ?></span><span><?php echo esc($perk); ?></span></p><?php endif; ?>
         <a href="room-details.php?id=<?php echo $rid; ?>" class="btn btn-outline-ink btn-pill btn-arrow"><span>Explore this room</span></a>
@@ -94,7 +94,7 @@ foreach ($siteRooms as $sr) $roomMedia[(int)$sr['id']] = room_media_groups($conn
     </article>
     <?php endforeach; ?>
     <?php if(!$siteRooms): ?><p class="room-gallery__empty">Room offerings will appear when a unit is available.</p><?php endif; ?>
-    <p class="offer-status" data-offer-status aria-live="polite"></p>
+    <p class="visually-hidden" data-offer-status aria-live="polite"></p>
   </div>
 </section>
 
@@ -169,7 +169,7 @@ foreach ($siteRooms as $sr) $roomMedia[(int)$sr['id']] = room_media_groups($conn
         <article class="room-card room-card--stay">
           <a href="room-details.php?id=<?php echo (int)$sr['id']; ?>" class="room-card__media" aria-label="<?php echo esc('View '.$sr['room_name'].' details — '.peso($sr['price_per_night']).' per night'); ?>">
             <?php if($cover): ?><img src="<?php echo esc($cover); ?>" alt="<?php echo esc($sr['room_name'].' cover photo'); ?>" loading="lazy" decoding="async"><?php else: ?><span class="room-gallery__empty">Photo coming soon</span><?php endif; ?>
-            <?php if($perk): ?><span class="room-badge <?php echo $isScooter?'scooter-perk':''; ?>"><?php echo room_amenity_icon($isScooter ? 'Scooter' : 'Perk'); ?> <?php echo $isScooter ? 'Free scooter' : 'Extra perk'; ?></span><?php endif; ?>
+            <?php if($perk && !$isScooter): ?><span class="room-badge"><?php echo room_amenity_icon('Perk'); ?> Extra perk</span><?php endif; ?>
             <span class="room-price"><?php echo peso($sr['price_per_night']); ?> <small>/ night</small></span>
           </a>
           <div class="room-card__body">

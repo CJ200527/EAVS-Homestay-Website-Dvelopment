@@ -268,7 +268,18 @@ setTimeout(function () {
     var m1 = document.getElementById('guard1Msg'); if (m1) m1.textContent = msg;
     var t2 = document.getElementById('guard2Target'); if (t2) t2.textContent = target || msg;
     var cont = document.getElementById('guardContinue');
-    if (cont) cont.textContent = step === '2' ? 'Continue' : 'Yes, confirm';
+    var label = document.getElementById('guardContinueLabel');
+    var hint = document.getElementById('guardContinueHint');
+    var danger = /delete|reject|cancel booking/i.test(title);
+    if (cont) cont.classList.toggle('confirmation-card--danger', danger);
+    if (label) label.textContent = step === '2' ? 'Continue to password' : title.replace(/\?$/, '');
+    if (hint) hint.textContent = step === '2' ? 'Your password is required before anything changes.' : 'Confirm and apply the action described above.';
+    var icon = document.getElementById('guardActionIcon');
+    var symbol = /cancel booking/i.test(title) ? 'a-cancel-booking' : /delete|reject/i.test(title) ? 'a-trash' :
+      /check in/i.test(title) ? 'a-in' : /check out/i.test(title) ? 'a-out2' : /complete/i.test(title) ? 'a-flag' :
+      /hide|deactiv/i.test(title) ? 'a-hide' : /extend|extension/i.test(title) ? 'a-cal' : /changes|edit/i.test(title) ? 'a-edit' :
+      /payment/i.test(title) ? 'a-receipt' : 'a-check';
+    if (icon) icon.setAttribute('href', '#' + symbol);
     var g = modal('guard1');
     continuing = false;
     sourceModal = f.closest('.modal.show');

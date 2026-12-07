@@ -10,7 +10,7 @@ const admin = readFileSync(path.join(root, 'assets/js/admin.js'), 'utf8');
 // Isolate the existing photo IIFE, not the unrelated admin shell/room editor.
 const resize = admin.slice(admin.indexOf('// Shrink a huge profile photo'), admin.indexOf('// Create account:'));
 
-function harness() {
+function harness({ profile = false, current = '', usersPhoto = false } = {}) {
   const microtasks = [], images = [], blobs = [], revoked = [], live = new Set();
   let failTransfer = false, serial = 0;
   class Element {
@@ -24,20 +24,38 @@ function harness() {
       }
     }
     setAttribute(key, value) { this.attributes[key] = value; }
+    hasAttribute(key) { return Object.prototype.hasOwnProperty.call(this.attributes, key); }
     getAttribute(key) { return this.attributes[key] || null; }
-    closest() { return null; }
-    insertAdjacentElement() {}
-    append(...nodes) { this.children.push(...nodes); }
-    appendChild(node) { this.children.push(node); }
+    removeAttribute(key) { delete this.attributes[key]; }
+    closest(selector) { return selector === '.set-avatar-row' && profile ? row : null; }
+    querySelector(selector) {
+      if (selector === '[data-avatar-prev]' && profile) return avatar;
+      if (selector === '[data-avatar-initial]' && profile) return initial;
+      return null;
+    }
+    insertAdjacentElement(position, node) {
+      assert.equal(position, 'afterend');
+      if (!this.parentElement) return;
+      const siblings = this.parentElement.children;
+      siblings.splice(siblings.indexOf(this) + 1, 0, node); node.parentElement = this.parentElement;
+    }
+    append(...nodes) { nodes.forEach(node => this.appendChild(node)); }
+    appendChild(node) { this.children.push(node); node.parentElement = this; }
     replaceChildren() { this.children = []; }
+    get firstElementChild() { return this.children[0]; }
     focus() {}
     set value(value) { if (!value) this.files = []; }
   }
-  const input = new Element(); input.id = 'nu_photo'; input.form = new Element();
+  const input = new Element(); input.id = profile ? (usersPhoto ? 'euPhoto25' : 'photoInput') : 'nu_photo'; input.form = new Element();
+  if (usersPhoto) input.setAttribute('data-profile-photo', '');
+  const row = new Element(), picker = new Element(), avatar = new Element(), initial = new Element();
+  initial.style = {}; picker.appendChild(avatar); row.append(picker, input); input.form.appendChild(row);
+  input.setAttribute('data-current-image', current);
   const hint = new Element(), document = new Element(), window = new Element();
   document.readyState = 'complete';
   document.querySelectorAll = () => [input];
-  document.getElementById = id => id === 'nu_photo' ? input : id === 'nu_photo_hint' ? hint : null;
+  document.getElementById = id => id === input.id ? input : id === input.id + '_hint' ? hint
+    : profile && id === 'avatarPrev' ? avatar : profile && id === 'avatarInitial' ? initial : null;
   document.createElement = tag => tag === 'canvas' ? {
     getContext: () => ({ fillRect() {}, drawImage() {} }),
     toBlob: fn => blobs.push(fn)
@@ -60,13 +78,61 @@ function harness() {
   function flush() { while (microtasks.length) microtasks.shift()(); }
   vm.runInContext(resize, context); // Profile handler is registered before upload initialization.
   vm.runInContext(uploads, context);
-  return { input, hint, images, blobs, window, live, revoked, flush,
+  const panel = [...row.children, ...input.form.children].find(node => node.className === 'upload-preview');
+  return { input, hint, images, blobs, window, live, revoked, flush, row, panel, avatar, initial,
     failTransfer(value) { failTransfer = value; },
     choose(file, checkpoint = true) { input.files = [file]; input.dispatchEvent({ type: 'change', native: checkpoint }); flush(); },
     finish(index = 0, size = 900000) { images[index].onload(); blobs.shift()({ size }); }
   };
 }
 function photo(name = 'original.png') { return { name, type: 'image/png', size: 2000000, lastModified: 1 }; }
+
+test('Users edit avatar uses the same picker and keeps previews out of the row', () => {
+  const current = '../assets/images/profiles/u25.jpg';
+  const h = harness({ profile: true, usersPhoto: true, current });
+  assert.equal(h.avatar.src, current, 'saved user photo must show in the avatar');
+  assert.equal(h.panel.parentElement, h.input.form, 'preview must stay outside the nowrap row');
+  assert.equal(h.panel.children.length, 0, 'no duplicate saved-photo tile');
+  h.choose({ ...photo(), size: 100 });
+  assert.ok(h.avatar.src.startsWith('blob:'), 'a newly selected photo previews in the avatar');
+});
+
+test('Settings preview and validation message stay outside the nowrap avatar row', () => {
+  const h = harness({ profile: true });
+  assert.equal(h.panel.parentElement, h.input.form, 'preview must not compete with the avatar picker for row width');
+  assert.equal(h.input.form.children[2].className, 'upload-message');
+  assert.equal(h.row.children.length, 2, 'row keeps only the picker and hidden input');
+});
+
+test('Settings renders the saved photo only in the avatar, unlike generic uploads', () => {
+  const current = '../assets/images/profiles/saved.jpg';
+  const h = harness({ profile: true, current });
+  assert.equal(h.avatar.src, current);
+  assert.equal(h.panel.children.length, 0, 'saved avatar must not have a duplicate preview tile');
+  const generic = harness({ current });
+  assert.equal(generic.panel.children.length, 1, 'other uploads retain their current-photo tile');
+});
+
+test('Settings selected preview retains enlarge and remove controls and restores the saved avatar', () => {
+  for (const current of ['', '../assets/images/profiles/saved.jpg']) {
+    const h = harness({ profile: true, current });
+    h.choose({ ...photo(), size: 100 });
+    const tile = h.panel.firstElementChild, url = h.avatar.src;
+    assert.equal(tile.children[0].className, 'upload-thumb');
+    assert.equal(tile.children[0].children[0].src, url);
+    assert.equal(tile.children[0].listeners.click.length, 1);
+    assert.equal(tile.children[2].textContent, 'Remove selection');
+    h.window.dispatchEvent({ type: 'pagehide', persisted: true });
+    assert.equal(h.live.has(url), true);
+    tile.children[2].dispatchEvent({ type: 'click' });
+    assert.equal(h.input.files.length, 0);
+    assert.equal(h.panel.children.length, 0);
+    assert.equal(h.live.size, 0);
+    assert.equal(h.avatar.hidden, !current);
+    if (current) assert.equal(h.avatar.src, current);
+    assert.equal(h.initial.style.display, current ? 'none' : '');
+  }
+});
 
 test('accepted native selection resizes despite a microtask checkpoint before upload assignment', () => {
   const h = harness(); h.choose(photo()); h.finish();

@@ -58,7 +58,12 @@ $conn->query('CREATE TEMPORARY TABLE mail_test_events LIKE booking_events');
 $conn->query('CREATE TEMPORARY TABLE bookings LIKE mail_test_bookings');
 $conn->query('CREATE TEMPORARY TABLE booking_events LIKE mail_test_events');
 $conn->query("INSERT INTO bookings (id,room_id,guest_name,phone,email,num_guests,check_in,check_out,total_amount,reservation_fee,amount_paid,payment_type,payment_method,payment_status,booking_status,hold_expires_at) VALUES (42,1,'Mail test','+63 900 000 0001','mail-test@example.invalid',2,'2027-01-10','2027-01-11',3000,1000,0,'Advance','GCash','Unpaid','Confirmed','2027-01-01 12:00:00')");
-$first = money_record_payment($conn, 42, 1000, 'GCash', 'test', null, '', 'test', null, 0);
+$conn->query("UPDATE bookings SET proof_image='original-proof.jpg' WHERE id=42");
+$blocked = money_record_payment($conn, 42, 1000, 'GCash', 'test', null, '', 'test', null, 0, 'record');
+check(!$blocked['ok'], 'Record payment is locked before check-in even with a forged request');
+$invalidAction = money_record_payment($conn, 42, 1000, 'GCash', 'test', null, '', 'test', null, 0, 'other');
+check(!$invalidAction['ok'], 'Unknown payment action cannot change the ledger');
+$first = money_record_payment($conn, 42, 1000, 'GCash', 'test', null, '', 'test', null, 0, 'verify');
 check($first['ok'] && $first['paid'] === 1000.0, 'First verification records only the reservation fee');
 check(isset($first['booking']) && (float)$first['booking']['amount_paid'] === 1000.0, 'Payment result preserves its committed booking snapshot for email');
 $repeat = money_record_payment($conn, 42, 1000, 'GCash', 'test', null, '', 'test', null, 0);
@@ -70,6 +75,154 @@ $zero = money_record_payment($conn, 42, 0, 'Cash', null, null, '', 'test', null,
 check(!$zero['ok'], 'Zero payment has no ledger effect');
 $last = money_record_payment($conn, 42, 5000, 'Cash', null, null, '', 'test', null, 1000);
 check($last['ok'] && $last['applied'] === 2000.0 && $last['paid'] === 3000.0, 'Later payment caps to real balance without deducting the fee again');
+$conn->query("UPDATE bookings SET booking_status='CheckedIn',total_amount=6000,payment_status='Part Paid' WHERE id=42");
+$afterCheckIn = money_record_payment($conn, 42, 500, 'GCash', 'new-transfer', 'test-proof.jpg', str_repeat('Detailed note. ', 50), 'test', null, 3000, 'record');
+check($afterCheckIn['ok'] && $afterCheckIn['paid'] === 3500.0, 'Checked-in guest can record a new payment');
+$afterVerify = money_record_payment($conn, 42, 500, 'Bank', 'new-transfer', null, '', 'test', null, 3500, 'verify');
+check(!$afterVerify['ok'], 'Repeat verify is rejected even with a fresh expected-paid token');
+$actionNotes = $conn->query("SELECT note,proof_image FROM booking_events WHERE booking_id=42 AND kind='payment' ORDER BY id")->fetch_all(MYSQLI_ASSOC);
+check(count($actionNotes) === 3 && str_starts_with($actionNotes[0]['note'], 'Payment verified.') && str_starts_with($actionNotes[2]['note'], 'Payment recorded.'), 'History has only the initial verification and later recorded payments');
+check(strlen($actionNotes[2]['note']) > 200, 'Long multiline-sized payment note survives ledger storage');
+check($actionNotes[0]['proof_image'] === 'original-proof.jpg' && $actionNotes[2]['proof_image'] === 'test-proof.jpg', 'Verification uses original proof while later event keeps its separate proof');
+check($conn->query('SELECT proof_image FROM bookings WHERE id=42')->fetch_assoc()['proof_image'] === 'original-proof.jpg', 'Later payments never replace the original booking proof');
+foreach (['verify', 'record'] as $action) {
+    foreach (['Cash', 'Maya', 'other'] as $method) {
+        $beforePaid = (float)$conn->query('SELECT amount_paid FROM bookings WHERE id=42')->fetch_assoc()['amount_paid'];
+        $result = money_record_payment($conn, 42, 1, $method, 'test', 'test-proof.jpg', '', 'test', null, $beforePaid, $action);
+        $afterPaid = (float)$conn->query('SELECT amount_paid FROM bookings WHERE id=42')->fetch_assoc()['amount_paid'];
+        check(!$result['ok'] && $beforePaid === $afterPaid, "$action rejects $method without crediting money");
+    }
+}
+// All following fixtures shadow real tables on this connection only.
+function money_test_fixture($conn, $paid = 0, $status = 'Confirmed', $verified = false, $fee = 1000, $total = 3000, $proof = 'original-proof.jpg') {
+    $conn->query('DELETE FROM booking_events WHERE booking_id=43');
+    $conn->query('DELETE FROM bookings WHERE id=43');
+    $stamp = $verified ? '2026-12-07 12:00:00' : null;
+    $paymentStatus = $paid > 0 ? 'Part Paid' : 'Unpaid';
+    $st = $conn->prepare("INSERT INTO bookings (id,room_id,guest_name,phone,num_guests,check_in,check_out,total_amount,reservation_fee,amount_paid,payment_type,payment_method,payment_status,booking_status,proof_image,payment_verified_at,hold_expires_at) VALUES (43,1,'Rules test','+63 900 000 0001',2,'2027-01-10','2027-01-11',?,?,?,'Advance','GCash',?,?,?,?,'2027-01-01 12:00:00')");
+    $st->bind_param('dddssss', $total, $fee, $paid, $paymentStatus, $status, $proof, $stamp);
+    $st->execute();
+    if ($paid > 0) money_event($conn, 43, 'payment', $paid, 'GCash', null, $proof, 'Fixture payment', 'test');
+}
+function money_test_snapshot($conn) {
+    return [
+        $conn->query('SELECT * FROM bookings WHERE id=43')->fetch_assoc(),
+        $conn->query('SELECT * FROM booking_events WHERE booking_id=43 ORDER BY id')->fetch_all(MYSQLI_ASSOC)
+    ];
+}
+function money_test_rejected($conn, $label, $call) {
+    $before = money_test_snapshot($conn);
+    $result = $call();
+    check(!$result['ok'] && money_test_snapshot($conn) === $before, $label . ' (booking and ledger unchanged)');
+}
+foreach ([500, 999, 1001, 5000] as $wrongAmount) {
+    money_test_fixture($conn);
+    money_test_rejected($conn, "Verify rejects amount $wrongAmount instead of stored fee", fn() => money_record_payment($conn, 43, $wrongAmount, 'GCash', null, null, '', 'test', null, 0, 'verify'));
+}
+check(money_payment_action_problem(array_replace($b, ['reservation_fee' => null, 'proof_image' => 'original-proof.jpg']), 'verify') !== '', 'Verify gate rejects missing legacy stored fee without policy fallback');
+foreach ([0, -1] as $badFee) {
+    money_test_fixture($conn, 0, 'Confirmed', false, $badFee);
+    money_test_rejected($conn, 'Verify rejects missing/nonpositive stored fee', fn() => money_record_payment($conn, 43, 1000, 'GCash', null, null, '', 'test', null, 0, 'verify'));
+}
+money_test_fixture($conn, 0, 'Confirmed', false, 1000, 3000, null);
+money_test_rejected($conn, 'Verify requires original booking proof', fn() => money_record_payment($conn, 43, 1000, 'GCash', null, null, '', 'test', null, 0, 'verify'));
+money_test_fixture($conn);
+money_test_rejected($conn, 'Verify rejects replacement proof', fn() => money_record_payment($conn, 43, 1000, 'GCash', null, 'replacement.jpg', '', 'test', null, 0, 'verify'));
+foreach ([[1000, false], [0, true]] as [$paid, $verified]) {
+    money_test_fixture($conn, $paid, 'Confirmed', $verified);
+    money_test_rejected($conn, 'Verify rejects either prior money or verification timestamp', fn() => money_record_payment($conn, 43, 1000, 'GCash', null, null, '', 'test', null, $paid, 'verify'));
+}
+money_test_fixture($conn, 0, 'Confirmed', false, 1000, 800);
+$smallPayment = money_record_payment($conn, 43, 800, 'Bank', null, null, '', 'test', null, 0, 'verify');
+check($smallPayment['ok'] && $smallPayment['paid'] === 800.0 && $smallPayment['booking']['payment_method'] === 'GCash', 'Verify caps stored fee at total and preserves booked method');
+foreach (['CheckedIn', 'CheckedOut', 'Completed'] as $status) {
+    money_test_fixture($conn, 0, $status);
+    money_test_rejected($conn, "$status cannot record before initial verification", fn() => money_record_payment($conn, 43, 500, 'Bank', null, 'later.jpg', '', 'test', null, 0, 'record'));
+    money_test_fixture($conn, 1000, $status, true);
+    money_test_rejected($conn, "$status record requires fresh proof", fn() => money_record_payment($conn, 43, 500, 'Bank', null, null, '', 'test', null, 1000, 'record'));
+    money_test_fixture($conn, 1000, $status, true);
+    money_test_rejected($conn, "$status record cannot reuse original proof", fn() => money_record_payment($conn, 43, 500, 'Bank', null, 'original-proof.jpg', '', 'test', null, 1000, 'record'));
+    money_test_fixture($conn, 1000, $status, true);
+    money_test_rejected($conn, "$status rejects stale record preview", fn() => money_record_payment($conn, 43, 500, 'Bank', null, 'later.jpg', '', 'test', null, 0, 'record'));
+    $record = money_record_payment($conn, 43, 500, 'Bank', null, 'later.jpg', '', 'test', null, 1000, 'record');
+    [$row, $events] = money_test_snapshot($conn);
+    check($record['ok'] && (float)$row['amount_paid'] === 1500.0 && $row['proof_image'] === 'original-proof.jpg' && $events[1]['proof_image'] === 'later.jpg', "$status allows later payment with separate event proof");
+}
+money_test_fixture($conn);
+$fixturePay = money_record_payment($conn, 43, 1000, 'Cash', null, 'walk-in.jpg', '', 'test');
+[$row, $events] = money_test_snapshot($conn);
+check($fixturePay['ok'] && $row['proof_image'] === 'original-proof.jpg' && $events[0]['proof_image'] === 'walk-in.jpg', 'Null-action walk-in caller keeps original booking proof immutable');
+money_test_fixture($conn, 0, 'Confirmed', false, 1000, 3000, null);
+$legacyPay = money_record_payment($conn, 43, 1000, 'Cash', null, 'legacy-payment.jpg', '', 'test');
+check($legacyPay['ok'] && money_test_snapshot($conn)[0]['proof_image'] === null, 'Null-action payment never invents missing legacy booking proof');
+
+$_SESSION['admin_role'] = 'owner';
+foreach (['Cash', 'Maya', 'other', null] as $method) {
+    money_test_fixture($conn, 2500, 'Confirmed', true);
+    money_test_rejected($conn, 'Positive refund rejects unsupported method', fn() => money_cancel_booking($conn, 43, 'guest', $method, 'refund.jpg', 'Guest cancelled', 'test', 2500));
+}
+foreach ([null, '', '   '] as $proof) {
+    money_test_fixture($conn, 2500, 'Confirmed', true);
+    money_test_rejected($conn, 'Positive refund requires proof', fn() => money_cancel_booking($conn, 43, 'guest', 'GCash', $proof, 'Guest cancelled', 'test', 2500));
+}
+foreach (['', '   ', str_repeat('x', 201)] as $note) {
+    foreach ([0, 2500] as $paid) {
+        money_test_fixture($conn, $paid, 'Confirmed', $paid > 0);
+        money_test_rejected($conn, 'Every cancellation requires a 1..200 character reason note', fn() => money_cancel_booking($conn, 43, 'guest', 'GCash', 'refund.jpg', $note, 'test', $paid));
+    }
+}
+money_test_fixture($conn, 2500, 'Confirmed', true);
+$_SESSION['admin_role'] = 'staff';
+money_test_rejected($conn, 'Nonowner cannot refund', fn() => money_cancel_booking($conn, 43, 'guest', 'GCash', 'refund.jpg', 'Guest cancelled', 'test', 2500));
+$_SESSION['admin_role'] = 'owner';
+money_test_rejected($conn, 'Refund rejects stale preview including previously zero refund', fn() => money_cancel_booking($conn, 43, 'guest', 'GCash', 'refund.jpg', 'Guest cancelled', 'test', 1000));
+foreach (['guest' => 1500.0, 'homestay' => 2500.0] as $reason => $expectedRefund) {
+    foreach (['GCash', 'Bank'] as $method) {
+        money_test_fixture($conn, 2500, 'Confirmed', true);
+        $refund = money_cancel_booking($conn, 43, $reason, $method, 'refund.jpg', 'Reason retained', 'test', 2500);
+        [$row, $events] = money_test_snapshot($conn);
+        check($refund['ok'] && $refund['refund'] === $expectedRefund && (float)$row['amount_paid'] === 2500 - $expectedRefund && $row['booking_status'] === 'Declined', "$reason refund via $method uses stored fee, not current policy");
+        check(count($events) === 3 && (float)$events[1]['amount'] === -$expectedRefund && $events[1]['proof_image'] === 'refund.jpg' && $events[1]['reference'] === null && $events[1]['note'] === 'Reason retained' && $row['proof_image'] === 'original-proof.jpg', 'Refund has separate proof, retained note, no reference and balanced ledger');
+        money_test_rejected($conn, 'Repeat cancellation cannot move money', fn() => money_cancel_booking($conn, 43, $reason, $method, 'again.jpg', 'Repeat', 'test', 2500 - $expectedRefund));
+        money_test_rejected($conn, 'Declined booking cannot accept payment', fn() => money_record_payment($conn, 43, 500, 'GCash', null, 'later.jpg', '', 'test'));
+    }
+}
+foreach ([0, 500, 1000] as $paid) {
+    money_test_fixture($conn, $paid, 'Confirmed', $paid > 0);
+    $_SESSION['admin_role'] = 'staff';
+    $zeroRefund = money_cancel_booking($conn, 43, 'guest', null, null, 'No refund due', 'test', $paid);
+    [$row, $events] = money_test_snapshot($conn);
+    check($zeroRefund['ok'] && $zeroRefund['refund'] === 0.0 && (float)$row['amount_paid'] === (float)$paid && count($events) === ($paid > 0 ? 2 : 1) && str_contains($events[count($events) - 1]['note'], 'No refund due'), 'Zero refund needs neither owner nor method/proof but retains reason note');
+}
+$_SESSION['admin_role'] = 'owner';
+// Reject real INSERTs, once on payment/refund and once after refund on status.
+// CHECK constraints are added only to our connection-local temporary table.
+foreach (['payment', 'refund', 'status'] as $failedKind) {
+    money_test_fixture($conn, $failedKind === 'payment' ? 0 : 2500, 'Confirmed', $failedKind !== 'payment');
+    $before = money_test_snapshot($conn);
+    $conn->query("ALTER TABLE booking_events ADD CONSTRAINT test_event_failure CHECK (booking_id <> 43 OR kind <> '$failedKind')");
+    $thrown = false;
+    try {
+        $result = $failedKind === 'payment'
+            ? money_record_payment($conn, 43, 1000, 'GCash', null, null, '', 'test', null, 0, 'verify')
+            : money_cancel_booking($conn, 43, 'guest', 'GCash', 'refund.jpg', 'Cancelled', 'test', 2500);
+    } catch (mysqli_sql_exception $e) {
+        $thrown = true;
+        $result = ['ok' => true];
+    }
+    check(!$thrown && !$result['ok'] && !empty($result['msg']) && money_test_snapshot($conn) === $before, "$failedKind INSERT failure returns friendly error and atomically rolls back booking and events");
+    $conn->rollback(); // Also recover the old implementation during the red run.
+    $conn->query('ALTER TABLE booking_events DROP CONSTRAINT test_event_failure');
+}
+check(function_exists('money_payment_amount'), 'Payment amount parser supports display formatting safely');
+if (function_exists('money_payment_amount')) {
+    foreach (['3000' => 3000.0, '3,000.00' => 3000.0, '1,234.50' => 1234.5, '0.01' => 0.01] as $input => $expected) {
+        check(money_payment_amount((string)$input) === $expected, "Payment parser accepts $input exactly");
+    }
+    foreach (['3,00', '3.000,00', '1e3', '3000oops', '-5', '1.234', '', []] as $input) {
+        check(money_payment_amount($input) === null, 'Malformed amount cannot become a different payment');
+    }
+}
 foreach (['localhost', '127.0.0.1:80', '[::1]:80', '::1', ''] as $host) {
     $_SERVER['HTTP_HOST'] = $host;
     check(booking_receipt_mail($b) === false, "Local host [$host] never sends email");

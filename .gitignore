@@ -13,3 +13,6 @@
 
 # A JDK once extracted here by mistake; never part of the site.
 /script/oracleJdk-27/
+
+# Local agent screenshots and visual-check scratch.
+/artifacts/

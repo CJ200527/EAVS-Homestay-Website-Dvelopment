@@ -1,0 +1,14 @@
+{
+    "created_at": "2026-12-07T09:54:52+00:00",
+    "database": "eavs_homestay",
+    "rooms": [
+        {
+            "id": "1",
+            "amenities": "Air conditioning\nFlat-screen TV\nHot/cold water dispenser\nPrivate dining setup\nElectric fan backup"
+        },
+        {
+            "id": "2",
+            "amenities": "Air conditioning\r\nFlat-screen TV\r\nHot/cold water dispenser\r\nMini-fridge\r\nPrivate dining setup"
+        }
+    ]
+}

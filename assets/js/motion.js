@@ -40,7 +40,7 @@
 (function () {
   var reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   var running = new Set();
-  document.querySelectorAll('.scooter-perk').forEach(function (perk) {
+  document.querySelectorAll('[data-offers] .scooter-perk').forEach(function (perk) {
     var icon = perk.querySelector('.amenity-icon');
     if (!icon || !icon.animate) return;
     perk.classList.add('scooter-ready');

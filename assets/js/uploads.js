@@ -35,7 +35,13 @@
       if (input.id === 'proofInput' || input.eavUpload) return;
       var files = [], urls = [], version = 0;
       var panel = document.createElement('div'); panel.className = 'upload-preview'; panel.setAttribute('aria-live', 'polite');
-      var label = input.closest('label'); (label || input).insertAdjacentElement('afterend', panel);
+      var avatarRow = input.closest('.set-avatar-row');
+      var avatar = input.hasAttribute('data-profile-photo')
+        ? (avatarRow ? avatarRow.querySelector('[data-avatar-prev]') : null)
+        : (input.id === 'photoInput' ? document.getElementById('avatarPrev') : null);
+      // Settings and the Users editor share the avatar picker: keep previews out of its nowrap row.
+      var profileRow = (avatar || input.hasAttribute('data-profile-photo')) ? avatarRow : null;
+      var label = input.closest('label'); (profileRow || label || input).insertAdjacentElement('afterend', panel);
       var current = input.getAttribute('data-current-image') || '';
       var currentLabel = input.getAttribute('data-current-label') || 'Current saved photo';
       var removalName = input.getAttribute('data-remove-current');
@@ -69,7 +75,7 @@
       }
       function render() {
         release(); panel.replaceChildren();
-        if (!files.length && current) {
+        if (!files.length && current && !avatar) {
           tile(current, currentLabel + (removal && removal.checked ? ' — remove on save' : ''), null);
           if (removal && removal.checked) {
             var undo = document.createElement('button'); undo.type = 'button'; undo.className = 'upload-remove'; undo.textContent = 'Undo removal';
@@ -80,11 +86,10 @@
           var url = URL.createObjectURL(file); urls.push(url);
           tile(url, file.name + ' · ' + (file.size / 1048576).toFixed(1) + ' MB', index);
         });
-        var avatar = input.id === 'photoInput' && document.getElementById('avatarPrev');
         if (avatar) {
           var src = urls[0] || current; avatar.hidden = !src;
           if (src) avatar.src = src; else avatar.removeAttribute('src');
-          var initial = document.getElementById('avatarInitial'); if (initial) initial.style.display = src ? 'none' : '';
+          var initial = document.getElementById('avatarInitial') || (avatarRow && avatarRow.querySelector('[data-avatar-initial]')); if (initial) initial.style.display = src ? 'none' : '';
         }
       }
       input.addEventListener('change', function () {
