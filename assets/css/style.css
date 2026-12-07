@@ -66,6 +66,12 @@ h1,h2,h3,.serif{font-family:Georgia,'Times New Roman',serif;letter-spacing:.2px;
 .banner-title{font-size:clamp(2.2rem,5vw,4rem);line-height:1.05;}
 /* Pill arrow buttons (Telly signature, offline) */
 .btn-pill{border-radius:50px;padding:.7rem 1.6rem;font-weight:600;}
+.btn:active{transform:translateY(1px);}
+/* CTA pairs (v0.24.18): equal pills in one row; below the phone breakpoint they
+   stack full-width so no lone intrinsic-width button is left hanging. */
+.cta-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:.75rem;}
+.cta-row .btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;margin:0;}
+@media(max-width:575.98px){.cta-row{flex-direction:column;gap:.6rem;}.cta-row .btn{width:100%;}}
 .btn-arrow span::after{content:' →';font-weight:700;}
 .btn-ocean{background:var(--ocean);color:#fff;border:1px solid var(--ocean);}.btn-ocean:hover{background:var(--ocean2);color:#fff;}
 .btn-outline-cream{border:1px solid #fff;color:#fff;}.btn-outline-cream:hover{background:#fff;color:var(--ocean);}
@@ -507,20 +513,30 @@ body.lb-open{overflow:hidden;}
   @keyframes offerCopyIn{from{opacity:.35;transform:translateY(10px)}to{opacity:1;transform:none}}
 }
 .offer-amenities .amenity-icon{transform-origin:center;overflow:visible}
+.offer-amenities .dining-fork{transform-origin:4px 21px}
+.offer-amenities .dining-knife{transform-origin:22px 21px}
+@keyframes offerSnowPop{0%{transform:rotate(0) scale(1)}65%{transform:rotate(360deg) scale(1)}80%{transform:rotate(360deg) scale(1.25)}100%{transform:rotate(360deg) scale(1)}}
+@keyframes offerDroplet{0%,100%{transform:translateY(0) scale(1)}25%{transform:translateY(-4px) scale(.9,1.1)}55%{transform:translateY(5px) scale(1.15,.8)}75%{transform:translateY(-2px) scale(.95,1.05)}}
+@keyframes offerForkClash{0%,100%{transform:rotate(0)}40%,65%{transform:rotate(38deg)}52%{transform:rotate(30deg)}}
+@keyframes offerKnifeClash{0%,100%{transform:rotate(0)}40%,65%{transform:rotate(-38deg)}52%{transform:rotate(-30deg)}}
+@keyframes offerFanSpin{from{transform:rotate(0)}to{transform:rotate(1080deg)}}
 @media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
   .offer-amenities [data-amenity-icon=aircon]:hover .amenity-icon{animation:offerSnowPop 1.2s ease-in-out}
   .offer-amenities [data-amenity-icon=tv]:hover rect{fill:#fff;filter:drop-shadow(0 0 3px #fff) drop-shadow(0 0 5px var(--ocean2))}
   .offer-amenities [data-amenity-icon=water]:hover .amenity-icon{animation:offerDroplet 1.1s ease-in-out}
-  .offer-amenities .dining-fork{transform-origin:4px 21px}
-  .offer-amenities .dining-knife{transform-origin:22px 21px}
   .offer-amenities [data-amenity-icon=dining]:hover .dining-fork{animation:offerForkClash 1.1s ease-in-out}
   .offer-amenities [data-amenity-icon=dining]:hover .dining-knife{animation:offerKnifeClash 1.1s ease-in-out}
   .offer-amenities [data-amenity-icon=fan]:hover .amenity-icon{animation:offerFanSpin 1.6s ease-in-out}
-  @keyframes offerSnowPop{0%{transform:rotate(0) scale(1)}65%{transform:rotate(360deg) scale(1)}80%{transform:rotate(360deg) scale(1.25)}100%{transform:rotate(360deg) scale(1)}}
-  @keyframes offerDroplet{0%,100%{transform:translateY(0) scale(1)}25%{transform:translateY(-4px) scale(.9,1.1)}55%{transform:translateY(5px) scale(1.15,.8)}75%{transform:translateY(-2px) scale(.95,1.05)}}
-  @keyframes offerForkClash{0%,100%{transform:rotate(0)}40%,65%{transform:rotate(38deg)}52%{transform:rotate(30deg)}}
-  @keyframes offerKnifeClash{0%,100%{transform:rotate(0)}40%,65%{transform:rotate(-38deg)}52%{transform:rotate(-30deg)}}
-  @keyframes offerFanSpin{from{transform:rotate(0)}to{transform:rotate(1080deg)}}
+}
+/* Tap equivalent (v0.24.18): phones/tablets have no hover, so main.js adds
+   .is-fx on a non-mouse pointerdown and replays the same animation. */
+@media(prefers-reduced-motion:no-preference){
+  .offer-amenities [data-amenity-icon=aircon].is-fx .amenity-icon{animation:offerSnowPop 1.2s ease-in-out}
+  .offer-amenities [data-amenity-icon=tv].is-fx rect{fill:#fff;filter:drop-shadow(0 0 3px #fff) drop-shadow(0 0 5px var(--ocean2))}
+  .offer-amenities [data-amenity-icon=water].is-fx .amenity-icon{animation:offerDroplet 1.1s ease-in-out}
+  .offer-amenities [data-amenity-icon=dining].is-fx .dining-fork{animation:offerForkClash 1.1s ease-in-out}
+  .offer-amenities [data-amenity-icon=dining].is-fx .dining-knife{animation:offerKnifeClash 1.1s ease-in-out}
+  .offer-amenities [data-amenity-icon=fan].is-fx .amenity-icon{animation:offerFanSpin 1.6s ease-in-out}
 }
 @media(prefers-reduced-motion:reduce){.room-chips span,.stay-card__chip{transition:none}.room-chips span:hover,.stay-card__chip:hover{transform:none}}
 @media(max-width:991.98px){.offer-slide{grid-template-columns:1fr}.offer-photo img{max-height:420px}.room-gallery__photos{grid-template-columns:repeat(3,minmax(0,1fr))}}

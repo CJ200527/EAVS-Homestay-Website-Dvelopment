@@ -54,8 +54,10 @@ $perk = trim((string)($room['perk_note'] ?? ''));
       <?php endforeach; ?>
       </div>
     </section>
-    <a href="booking.php?room_id=<?php echo $room['id']; ?>" class="btn btn-warning btn-pill btn-lg btn-arrow"><span>Book This Room</span></a>
-    <a href="rooms.php" class="btn btn-outline-ink btn-pill ms-2">Back to Rooms</a>
+    <div class="cta-row">
+      <a href="booking.php?room_id=<?php echo $room['id']; ?>" class="btn btn-warning btn-pill btn-lg btn-arrow"><span>Book This Room</span></a>
+      <a href="rooms.php" class="btn btn-outline-ink btn-pill btn-lg">Back to Rooms</a>
+    </div>
   </div>
 </div>
 </div>

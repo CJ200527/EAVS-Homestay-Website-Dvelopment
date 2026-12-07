@@ -11,7 +11,7 @@ $mailState = $b ? ($_SESSION['booking_mail_sent'][$id] ?? '') : '';
 unset($_SESSION['booking_mail_sent'][$id]);
 require 'includes/header.php';
 if(!$b){
-  echo "<div class='container section'><div class='alert alert-danger'>This receipt is not available in this browser. For your privacy, receipts open only for the device that made the booking — message us with your booking reference if you need a copy.</div><a href='index.php' class='btn btn-outline-ink btn-pill'>Back to Home</a> <a href='booking.php' class='btn btn-warning btn-pill ms-2'>Book a stay</a></div>";
+  echo "<div class='container section'><div class='alert alert-danger'>This receipt is not available in this browser. For your privacy, receipts open only for the device that made the booking — message us with your booking reference if you need a copy.</div><div class='cta-row'><a href='index.php' class='btn btn-outline-ink btn-pill'>Back to Home</a> <a href='booking.php' class='btn btn-warning btn-pill'>Book a stay</a></div></div>";
   require 'includes/footer.php'; exit;
 }
 $nn=nights_between($b['check_in'],$b['check_out']);
@@ -36,9 +36,11 @@ $payLabel = $paymentSummary['pending'] ? 'Awaiting verification' : $b['payment_s
 <?php echo esc($b['check_in']); ?> → <?php echo esc($b['check_out']); ?> (<?php echo $nn; ?> night<?php echo $nn===1?'':'s'; ?>) • <?php echo peso($b['total_amount']); ?></p>
 <?php if(!empty($b['email'])): ?><p class="text-muted small">Email: <b><?php echo esc($b['email']); ?></b><?php echo $mailState==='sent' ? ' — a copy was submitted for email delivery.' : ($mailState==='failed' ? ' — we could not send it automatically; please keep this page as your copy.' : ''); ?></p><?php endif; ?>
 <p><?php echo status_badge($payLabel); ?> <?php echo status_badge($b['booking_status']); ?></p>
+<div class="cta-row justify-content-center">
 <button class="btn btn-ocean btn-pill" data-bs-toggle="modal" data-bs-target="#receiptModal">Show receipt</button>
-<a href="<?php echo $backHref; ?>" class="btn btn-outline-ink btn-pill ms-2"><?php echo $backLabel; ?></a>
-<?php if(!$isAdmin): ?><a href="booking.php" class="btn btn-warning btn-pill ms-2">Book another stay</a><?php endif; ?>
+<a href="<?php echo $backHref; ?>" class="btn btn-outline-ink btn-pill"><?php echo $backLabel; ?></a>
+<?php if(!$isAdmin): ?><a href="booking.php" class="btn btn-warning btn-pill">Book another stay</a><?php endif; ?>
+</div>
 </div></div>
 </div>
 <!-- Receipt modal -->

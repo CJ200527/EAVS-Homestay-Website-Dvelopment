@@ -2,6 +2,17 @@
 
 > Token-saving file. Read this + README.md + AGENTS.md first. Do not re-scan images unless design changes.
 
+## Status (v0.24.19 mail headers + v0.24.18 phone CTAs, DEPLOYED 2026-12-08)
+- Email root cause: live bounce notices showed all outgoing mail blocked by alwaysdata at spam score 4.35 (gate 3) — FORGED_SENDER, MIME_FROM_MX_A_REFUSED, FREEMAIL_REPLYTO_NEQ_FROM, R_BAD_CTE_7BIT, SUBJECT_NEEDS_ENCODING. `config/helpers.php` now sends From `eavshomestay@alwaysdata.net` (`mail_from_address()`), 8bit CTE, no freemail Reply-To (`mail_freemail()`), RFC 2047 subjects (`mail_subject_header()`), in `guest_mail_to()` and `alert_mail()`.
+- Message-level fixed and proven: self-delivered probe scored −3.21 with all penalties cleared. External delivery still blocked by account-level `X-alwaysdata-Outgoing-Permission: block (bad rating score: 4)` — "Customer is restricted". alwaysdata docs: restriction lifts only after adding a credit card or making a payment. Owner must contact support; do NOT keep sending tests (counts as restricted mass mail). Then retest one booking and check Gmail Spam.
+- v0.24.18 holds: room-details + booking-success CTAs in `.cta-row`, touch replay of offer animations via `.is-fx`.
+- Tests: verify.ps1 ALL GREEN (9 booking POST checks), PHP lint clean, booking-desk HTTP 12/12, in-app browser 522 px confirmed CTAs and tap/mouse split. APP_VERSION0.24.19/cache20261208c, source/XAMPP synchronized. Git: committed + pushed to feature/room-media-editor; live `config/db.php` untouched; live helpers.php backup `~/backup-20261207-helpers-v02418.php`.
+
+## Status (v0.24.18 phone CTAs + tap animations, LOCAL ONLY, 2026-12-08)
+- room-details.php CTAs now sit in one `.cta-row`: both `btn-lg` pills, equal 52 px height, one row with an even gap on tablet/desktop, full-width stacked below 575.98 px; `ms-2` removed. booking-success.php uses the same wrapper for its three buttons (receipt page + privacy fallback).
+- Offer amenity tiles replay their hover animations on touch: `offer*` keyframes and dining-fork/knife origins are top-level CSS, `.is-fx` mirrors every hover rule under `prefers-reduced-motion:no-preference`, and `main.js` toggles `.is-fx` on non-mouse `pointerdown` (1.8 s auto-clear, retriggerable). `.btn:active` adds a 1 px press state.
+- Tests: verify.ps1 ALL GREEN (9 booking POST checks), booking-desk HTTP 12/12, PHP lint clean. In-app browser at 522 px confirmed stacked equal CTAs, touch `pointerdown` → `is-fx` + `offerDroplet 1.1s`, mouse `pointerdown` → no `is-fx`, lazy gallery photos load with real paths. APP_VERSION0.24.18/cache20261208c, source/XAMPP synchronized. No deployment, commit or push yet — offer commit/push + deploy to live for the owner's morning retest.
+
 ## Status (v0.24.17 payment unlock + guest lifecycle emails, 2026-12-08)
 - Record payment unlocks once the reservation fee is verified for any live booking, so the desk can take the balance (or full payment) before check-in; Declined stays refuse all money and Verify stays one-time/stored-fee-only with immutable original proof.
 - Guest email now covers recorded payments (repeat until Fully Paid), guest/homestay cancellations with refund-pending wording, check-in and check-out, all plain text through `guest_mail_to()` with the localhost guard; verification receipt and acknowledgement stay as before. Toasts report whether the mail was accepted.

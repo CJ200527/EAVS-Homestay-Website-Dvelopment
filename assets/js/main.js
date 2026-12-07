@@ -99,3 +99,16 @@ document.addEventListener('submit',function(e){
     if (e.touches && e.touches.length > 1) e.preventDefault();
   }, { passive: false });
 })();
+
+// Offer amenity tiles (v0.24.18): touch screens get the same little animation
+// the mouse gets on hover. A non-mouse pointerdown replays it via .is-fx.
+document.addEventListener('pointerdown', function (e) {
+  if (e.pointerType === 'mouse' || !e.target.closest) return;
+  var tile = e.target.closest('.offer-amenities [data-amenity-icon]');
+  if (!tile) return;
+  tile.classList.remove('is-fx');
+  void tile.offsetWidth;
+  tile.classList.add('is-fx');
+  clearTimeout(tile._fxTimer);
+  tile._fxTimer = setTimeout(function () { tile.classList.remove('is-fx'); }, 1800);
+}, { passive: true });

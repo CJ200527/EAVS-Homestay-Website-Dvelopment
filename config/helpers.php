@@ -12,7 +12,7 @@ const HOLD_HOURS = 24;   // unverified bookings release their dates after this
 // which is a single value that matches no row and silently disables the guard.
 const BLOCKING_STATUSES = ['Confirmed', 'CheckedIn'];
 function blocking_status_sql() { return "'" . implode("','", BLOCKING_STATUSES) . "'"; }
-const APP_VERSION = '0.24.17';
+const APP_VERSION = '0.24.19';
 
 // ---- System settings (admin Settings page; DB overrides the constants above) --
 function settings_all() {
@@ -488,6 +488,27 @@ function booking_receipt_mail($b, $paymentAmount = null, $paymentMethod = null) 
     return guest_mail_to($b['email'] ?? '', $message['subject'], $message['body']);
 }
 // Shared plain-text guest mailer. Local hosts and CLI requests never submit guest mail.
+// Alwaysdata rewrites the SMTP envelope sender to <account>@alwaysdata.net and its
+// outbound antispam blocks shared-server mail whose header From does not match that
+// envelope, so the header From must be the aligned account address.
+function mail_from_address($host) {
+    if (preg_match('/^([a-z0-9][a-z0-9\-]*)\.alwaysdata\.net$/', $host, $m)) return $m[1] . '@alwaysdata.net';
+    return 'no-reply@' . $host;
+}
+// The same antispam charges 2.0 for a freemail Reply-To that differs from a
+// non-freemail From, so those replies fall back to the aligned From address.
+function mail_freemail($addr) {
+    $dom = strtolower((string)substr(strrchr(trim((string)$addr), '@') ?: '', 1));
+    if ($dom === '') return true;
+    if (in_array($dom, ['gmail.com','googlemail.com','yahoo.com','ymail.com','rocketmail.com','hotmail.com','outlook.com','live.com','msn.com','aol.com','icloud.com','me.com','mac.com','mail.com','gmx.com','gmx.net','proton.me','protonmail.com','zoho.com'], true)) return true;
+    return (bool)preg_match('/^yahoo\.[a-z.]+$/', $dom);
+}
+// RFC 2047 entry for non-ASCII subjects; raw UTF-8 in a header scores as spam.
+function mail_subject_header($subject) {
+    $subject = preg_replace('/[\r\n]+/', ' ', (string)$subject);
+    if (!preg_match('/[^\x20-\x7e]/', $subject)) return $subject;
+    return function_exists('mb_encode_mimeheader') ? mb_encode_mimeheader($subject, 'UTF-8', 'B', "\r\n", 0) : preg_replace('/[^\x20-\x7e]/', '?', $subject);
+}
 function guest_mail_to($to, $subject, $body) {
     $to = trim((string)$to);
     if ($to === '' || !filter_var($to, FILTER_VALIDATE_EMAIL)) return false;
@@ -496,12 +517,12 @@ function guest_mail_to($to, $subject, $body) {
     $host = preg_replace('/:\d+$/', '', $host);
     if ($host === '' || in_array($host, ['localhost', '127.0.0.1'], true) || !preg_match('/^[a-z0-9][a-z0-9.\-]*$/', $host)) return false;
 
-    $site = preg_replace('/[\r\n]+/', ' ', site_info('name'));
+    $site = trim(preg_replace('/[\r\n"]+/', ' ', site_info('name')));
     $reply = site_info('email');
-    $headers = "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n";
-    $headers .= 'From: ' . $site . ' <no-reply@' . $host . ">\r\n";
-    if (filter_var($reply, FILTER_VALIDATE_EMAIL)) $headers .= 'Reply-To: ' . $reply . "\r\n";
-    return @mail($to, preg_replace('/[\r\n]+/', ' ', (string)$subject), (string)$body, $headers);
+    $headers = "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n";
+    $headers .= 'From: "' . $site . '" <' . mail_from_address($host) . ">\r\n";
+    if (filter_var($reply, FILTER_VALIDATE_EMAIL) && !mail_freemail($reply)) $headers .= 'Reply-To: ' . $reply . "\r\n";
+    return @mail($to, mail_subject_header($subject), (string)$body, $headers);
 }
 // v0.24.17 guest notifications: each recorded payment, both cancellation types,
 // check-in and check-out. All reuse the same plain-text, localhost-silent sender.
@@ -675,14 +696,14 @@ function alert_mail($conn, $subject, $body) {
     if ($base === '') return 0;
     $to = alert_recipients($conn);
     if (!$to) return 0;
-    $site = preg_replace('/[\r\n]+/', ' ', site_info('name'));
+    $site = preg_replace('/[\r\n"]+/', ' ', site_info('name'));
     $reply = site_info('email');
-    $headers = "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n";
-    $headers .= 'From: ' . $site . ' <no-reply@' . substr($base, 8) . ">\r\n";
-    if (filter_var($reply, FILTER_VALIDATE_EMAIL)) $headers .= 'Reply-To: ' . $reply . "\r\n";
-    $subject = preg_replace('/[\r\n]+/', ' ', $site . ' · ' . $subject);
+    $headers = "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n";
+    $headers .= 'From: "' . trim($site) . '" <' . mail_from_address(preg_replace('/:\d+$/', '', substr($base, 8))) . ">\r\n";
+    if (filter_var($reply, FILTER_VALIDATE_EMAIL) && !mail_freemail($reply)) $headers .= 'Reply-To: ' . $reply . "\r\n";
     $sent = 0;
-    foreach ($to as $addr) if (@mail($addr, $subject, $body, $headers)) $sent++;
+    $mailSubject = mail_subject_header($site . ' - ' . $subject);
+    foreach ($to as $addr) if (@mail($addr, $mailSubject, $body, $headers)) $sent++;
     return $sent;
 }
 function booking_ref($id) { return 'BKNG-' . str_pad((string)(int)$id, 3, '0', STR_PAD_LEFT); }

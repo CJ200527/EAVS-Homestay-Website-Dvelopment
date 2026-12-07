@@ -67,7 +67,7 @@ if($lockRemaining>0){
 <title>Admin Login - EAV's Homestay</title>
 <link rel="icon" href="../assets/images/logo.jpg">
 <link href="../assets/vendor/bootstrap.min.css?v=20251008" rel="stylesheet">
-<link href="../assets/css/style.css?v=20261208b" rel="stylesheet">
+<link href="../assets/css/style.css?v=20261208c" rel="stylesheet">
 <style>
 .login-bg{position:fixed;inset:0;background:url('../assets/images/outside/Eavs Homestay Outside View angle 1.jpg') center/cover;filter:blur(6px) brightness(.75);transform:scale(1.05);}
 .login-overlay{position:fixed;inset:0;background:linear-gradient(120deg,rgba(6,38,62,.75),rgba(10,74,122,.45));}
