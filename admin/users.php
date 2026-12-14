@@ -149,7 +149,7 @@ if($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['action'])){
 }
 $q=trim($_GET['q']??''); $fs=trim($_GET['fstart']??''); $fe=trim($_GET['fend']??'');
 $fa=$_GET['factive']??'all'; $fr=$_GET['frole']??'all';
-if(!in_array($fa,['all','1','0','pending']))$fa='all'; if(!in_array($fr,['all','owner','staff']))$fr='all';
+if(!in_array($fa,['all','1','0','pending']))$fa='all'; if(!in_array($fr,['all','owner','admin','staff']))$fr='all';
 $where=['1']; $types=''; $params=[];
 if($q!==''){$where[]="(username LIKE ? OR email LIKE ? OR name LIKE ?)";$types.='sss';$params[]="%$q%";$params[]="%$q%";$params[]="%$q%";}
 if($fs!==''&&preg_match('/^\d{4}-\d{2}-\d{2}$/',$fs)){$where[]="DATE(created_at)>=?";$types.='s';$params[]=$fs;}
@@ -161,47 +161,33 @@ if($fr!=='all'){$where[]="role=?";$types.='s';$params[]=$fr;}
 $st=$conn->prepare("SELECT id,username,name,first_name,mi,last_name,email,phone,photo,role,active,pending,created_at,last_login_at FROM admins WHERE ".implode(' AND ',$where)." ORDER BY id");
 if($types)$st->bind_param($types,...$params);
 $st->execute(); $users=$st->get_result()->fetch_all(MYSQLI_ASSOC);
-// User KPIs (global accounts — ignore search/filter; every card links to its exact slice)
-$uTot=(int)$conn->query("SELECT COUNT(*) c FROM admins")->fetch_assoc()['c'];
-$uAct=(int)$conn->query("SELECT COUNT(*) c FROM admins WHERE active=1")->fetch_assoc()['c'];
-$uOwn=(int)$conn->query("SELECT COUNT(*) c FROM admins WHERE role='owner'")->fetch_assoc()['c'];
-$uAdm=(int)$conn->query("SELECT COUNT(*) c FROM admins WHERE role='admin'")->fetch_assoc()['c'];
-$uStaff=(int)$conn->query("SELECT COUNT(*) c FROM admins WHERE role='staff'")->fetch_assoc()['c'];
-$uPend=(int)$conn->query("SELECT COUNT(*) c FROM admins WHERE pending=1")->fetch_assoc()['c'];
-$uDeact=(int)$conn->query("SELECT COUNT(*) c FROM admins WHERE active=0 AND pending=0")->fetch_assoc()['c'];
+// Status tab counts (global accounts — ignore search/filter)
+$uStat=$conn->query("SELECT COUNT(*) t, COALESCE(SUM(active=1),0) a, COALESCE(SUM(pending=1),0) p, COALESCE(SUM(active=0 AND pending=0),0) d FROM admins")->fetch_assoc();
+$uTot=(int)$uStat['t']; $uAct=(int)$uStat['a']; $uPend=(int)$uStat['p']; $uDeact=(int)$uStat['d'];
+$chipUrl=function($v) use ($q,$fs,$fe,$fr){
+  $u='users.php?factive='.urlencode($v);
+  if($q!=='')$u.='&q='.urlencode($q);
+  if($fs!=='')$u.='&fstart='.urlencode($fs);
+  if($fe!=='')$u.='&fend='.urlencode($fe);
+  if($fr!=='all')$u.='&frole='.urlencode($fr);
+  return $u;
+};
 admin_shell_open('Users','users',false,false,'paper');
 admin_strip('Users','Owner, admin and staff accounts', '');
 ?>
-<div class="row g-3 mb-3">
-  <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
-    <div class="kpi-main"><span class="kpi-badge"><svg class="kpi-icon"><use href="#i-users"/></svg></span>
-      <div class="kpi-text"><div class="kpi-title">Total Accounts</div><div class="kpi-value"><?php echo $uTot; ?></div></div></div>
-    <div class="kpi-foot"><?php echo $uOwn; ?> owner · <?php echo $uAdm; ?> admin · <?php echo $uStaff; ?> staff<span class="kpi-go">View all →</span></div>
-    <a class="stretched-link" href="users.php" aria-label="View all accounts"></a>
-  </div></div>
-  <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
-    <div class="kpi-main"><span class="kpi-badge tone-green"><svg class="kpi-icon"><use href="#i-check"/></svg></span>
-      <div class="kpi-text"><div class="kpi-title">Active Accounts</div><div class="kpi-value"><?php echo $uAct; ?></div></div></div>
-    <div class="kpi-foot"><?php echo $uPend; ?> pending · <?php echo $uDeact; ?> deactivated<span class="kpi-go">View →</span></div>
-    <a class="stretched-link" href="users.php?factive=1" aria-label="View active accounts"></a>
-  </div></div>
-  <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
-    <div class="kpi-main"><span class="kpi-badge tone-wood"><svg class="kpi-icon"><use href="#k-key"/></svg></span>
-      <div class="kpi-text"><div class="kpi-title">Owners</div><div class="kpi-value"><?php echo $uOwn; ?></div></div></div>
-    <div class="kpi-foot">last active owner kept<span class="kpi-go">View →</span></div>
-    <a class="stretched-link" href="users.php?frole=owner" aria-label="View owner accounts"></a>
-  </div></div>
-  <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
-    <div class="kpi-main"><span class="kpi-badge tone-cyan"><svg class="kpi-icon"><use href="#i-users"/></svg></span>
-      <div class="kpi-text"><div class="kpi-title">Staff</div><div class="kpi-value"><?php echo $uStaff; ?></div></div></div>
-    <div class="kpi-foot"><?php echo $uStaff>0?'login-enabled team':'no staff yet — create one'; ?><span class="kpi-go">View →</span></div>
-    <a class="stretched-link" href="users.php?frole=staff" aria-label="View staff accounts"></a>
-  </div></div>
-</div>
 <?php echo toast_script($msg); ?>
 <?php if($nuOpen): ?><script>document.addEventListener('DOMContentLoaded',function(){var m=document.getElementById('newUser');if(m&&window.bootstrap)bootstrap.Modal.getOrCreateInstance(m).show();});</script><?php endif; ?>
 <?php if($euOpen): ?><script>document.addEventListener('DOMContentLoaded',function(){var m=document.getElementById('ue<?php echo $euOpen; ?>');if(m&&window.bootstrap)bootstrap.Modal.getOrCreateInstance(m).show();});</script><?php endif; ?>
-<div class="ad-card glass tool-card"><div class="toolbelt">
+<div class="ad-card glass tool-card book-toolbar">
+<div class="status-chips" aria-label="Filter users by status">
+<?php $chips=['all'=>'All','active'=>'Active','pending'=>'Pending','inactive'=>'Inactive'];
+$chipVals=['all'=>'all','active'=>'1','pending'=>'pending','inactive'=>'0'];
+$chipCounts=['all'=>$uTot,'active'=>$uAct,'pending'=>$uPend,'inactive'=>$uDeact];
+foreach($chips as $k=>$lbl): $v=$chipVals[$k]; ?>
+<a class="status-chip<?php echo $fa===$v?' on':''; ?>" href="<?php echo esc($chipUrl($v)); ?>"<?php echo $fa===$v?' aria-current="page"':''; ?>><?php echo $lbl; ?><b><?php echo $chipCounts[$k]; ?></b></a>
+<?php endforeach; ?>
+</div>
+<div class="toolbelt">
 <form method="get" data-toast-form class="tool-left">
 <input name="q" class="form-control" placeholder="Search name, username or email" value="<?php echo esc($q); ?>">
 <?php foreach(['fstart'=>$fs,'fend'=>$fe,'factive'=>$fa,'frole'=>$fr] as $k=>$v): ?><input type="hidden" name="<?php echo $k; ?>" value="<?php echo esc($v); ?>"><?php endforeach; ?>
@@ -212,13 +198,11 @@ admin_strip('Users','Owner, admin and staff accounts', '');
 <div class="filter-wrap">
 <button type="button" class="icon-btn filter-btn" aria-expanded="false" title="Filter"><svg class="nav-ic"><use href="#i-filter"/></svg></button>
 <div class="filter-panel"><form method="get" class="row g-2">
-<input type="hidden" name="q" value="<?php echo esc($q); ?>">
+<input type="hidden" name="q" value="<?php echo esc($q); ?>"><input type="hidden" name="factive" value="<?php echo esc($fa); ?>">
 <div class="col-6"><label class="form-label">Start date</label><input type="date" name="fstart" class="form-control" value="<?php echo esc($fs); ?>"></div>
 <div class="col-6"><label class="form-label">End date</label><input type="date" name="fend" class="form-control" value="<?php echo esc($fe); ?>"></div>
-<div class="col-6"><label class="form-label">Status</label><select name="factive" class="form-select">
-<option value="all">All</option><option value="1" <?php echo $fa==='1'?'selected':''; ?>>Active</option><option value="pending" <?php echo $fa==='pending'?'selected':''; ?>>Pending</option><option value="0" <?php echo $fa==='0'?'selected':''; ?>>Inactive</option></select></div>
-<div class="col-6"><label class="form-label">Role</label><select name="frole" class="form-select">
-<option value="all">All</option><option value="owner" <?php echo $fr==='owner'?'selected':''; ?>>owner</option><option value="staff" <?php echo $fr==='staff'?'selected':''; ?>>staff</option></select></div>
+<div class="col-12"><label class="form-label">Role</label><select name="frole" class="form-select">
+<option value="all">All</option><option value="owner" <?php echo $fr==='owner'?'selected':''; ?>>Owner</option><option value="admin" <?php echo $fr==='admin'?'selected':''; ?>>Admin</option><option value="staff" <?php echo $fr==='staff'?'selected':''; ?>>Staff</option></select></div>
 <div class="col-6"><button class="btn btn-ocean w-100">Apply</button></div>
 <div class="col-6"><a href="users.php" class="btn btn-secondary w-100">Reset</a></div>
 </form></div>

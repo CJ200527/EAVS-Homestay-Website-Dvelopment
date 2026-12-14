@@ -70,50 +70,29 @@ $st->execute(); $rooms=$st->get_result()->fetch_all(MYSQLI_ASSOC);
 $gals=[];
 $gq=$conn->query("SELECT room_id,path FROM room_images ORDER BY room_id,sort_order,id");
 if($gq)while($g=$gq->fetch_assoc()) $gals[(int)$g['room_id']][]=$g['path'];
-// Room KPIs (global inventory — ignore search/filter, they describe the property)
-$kUnits=(int)$conn->query("SELECT COUNT(*) c FROM rooms")->fetch_assoc()['c'];
-$kLive=(int)$conn->query("SELECT COUNT(*) c FROM rooms WHERE status='active'")->fetch_assoc()['c'];
-$kPendAppr=$kUnits-$kLive;
+// Status tab counts + summary modals (global inventory — ignore search/filter)
 $kToday=date('Y-m-d'); $kTomorrow=date('Y-m-d',strtotime('+1 day'));
 $kTonightRows=$conn->query("SELECT b.room_id,b.guest_name,b.check_in,b.check_out,b.booking_status FROM bookings b WHERE b.booking_status IN ('Confirmed','CheckedIn') AND b.check_in<'$kTomorrow' AND b.check_out>'$kToday' ORDER BY b.check_in")->fetch_all(MYSQLI_ASSOC);
 $kTonightByRoom=[]; foreach($kTonightRows as $tr) $kTonightByRoom[(int)$tr['room_id']]=$tr;
 $kRoomsAll=$conn->query("SELECT id,room_name,capacity,price_per_night,status FROM rooms ORDER BY id")->fetch_all(MYSQLI_ASSOC);
+$kUnits=count($kRoomsAll); $kLive=0;
+foreach($kRoomsAll as $kr) if($kr['status']==='active') $kLive++;
+$kPendAppr=$kUnits-$kLive;
 $kFree=0; foreach($kRoomsAll as $kr) if(!isset($kTonightByRoom[(int)$kr['id']])) $kFree++;
-$kActRows=$conn->query("SELECT booking_status,COUNT(*) c FROM bookings WHERE booking_status IN ('Confirmed','CheckedIn') AND check_out>='$kToday' GROUP BY booking_status")->fetch_all(MYSQLI_ASSOC);
-$kActive=0; $kActIn=0; $kActAp=0;
-foreach($kActRows as $a){ $kActive+=(int)$a['c']; if($a['booking_status']==='CheckedIn')$kActIn=(int)$a['c']; if($a['booking_status']==='Confirmed')$kActAp=(int)$a['c']; }
-$kStayTot=(int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE booking_status<>'Declined'")->fetch_assoc()['c'];
 $kActList=$conn->query("SELECT b.id,b.guest_name,b.room_id,b.check_in,b.check_out,b.booking_status,r.room_name FROM bookings b JOIN rooms r ON r.id=b.room_id WHERE b.booking_status IN ('Confirmed','CheckedIn') AND b.check_out>='$kToday' ORDER BY b.check_in,b.id")->fetch_all(MYSQLI_ASSOC);
+$kActive=count($kActList);
+$chipUrl=function($v) use ($q,$fs,$fe){
+  $u='rooms.php?fstatus='.urlencode($v);
+  if($q!=='')$u.='&q='.urlencode($q);
+  if($fs!=='')$u.='&fstart='.urlencode($fs);
+  if($fe!=='')$u.='&fend='.urlencode($fe);
+  return $u;
+};
 admin_shell_open('Rooms','rooms',false,false,'paper');
 admin_strip('Rooms','Check, add and edit units', '');
 ?>
 <link rel="stylesheet" href="../assets/css/room-editor.css?v=20261207j">
 <noscript><style>body.theme-paper .room-editor-modal{display:block;position:static;opacity:1;overflow:visible}body.theme-paper .room-editor-modal .modal-dialog{transform:none;max-height:none}body.theme-paper .room-editor-modal .modal-content,body.theme-paper .room-editor-modal .modal-body{max-height:none;overflow:visible}body.theme-paper .room-editor-modal [data-bs-dismiss]{display:none}</style></noscript>
-<div class="row g-3 mb-3">
-  <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
-    <div class="kpi-main"><span class="kpi-badge"><svg class="kpi-icon"><use href="#i-bed"/></svg></span>
-      <div class="kpi-text"><div class="kpi-title">Total Units</div><div class="kpi-value"><?php echo $kUnits; ?></div></div></div>
-    <div class="kpi-foot"><?php echo $kLive; ?> live · <?php echo $kPendAppr; ?> awaiting approval<span class="kpi-go">View all →</span></div>
-    <a class="stretched-link" href="rooms.php" aria-label="View all rooms"></a>
-  </div></div>
-  <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
-    <div class="kpi-main"><span class="kpi-badge tone-green"><svg class="kpi-icon"><use href="#k-key"/></svg></span>
-      <div class="kpi-text"><div class="kpi-title">Free Tonight</div><div class="kpi-value"><?php echo $kFree; ?></div></div></div>
-    <div class="kpi-foot"><?php echo $kFree; ?> of <?php echo $kUnits; ?> units open tonight<span class="kpi-go">Timeline →</span></div>
-    <button type="button" class="kpi-hit" data-bs-toggle="modal" data-bs-target="#freeTonightModal" aria-label="See which rooms are free tonight"></button>
-  </div></div>
-  <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
-    <div class="kpi-main"><span class="kpi-badge tone-cyan"><svg class="kpi-icon"><use href="#i-book"/></svg></span>
-      <div class="kpi-text"><div class="kpi-title">Active Stays</div><div class="kpi-value"><?php echo $kActive; ?></div></div></div>
-    <div class="kpi-foot"><?php echo $kActIn; ?> checked-in · <?php echo $kActAp; ?> confirmed<span class="kpi-go">Summary →</span></div>
-    <button type="button" class="kpi-hit" data-bs-toggle="modal" data-bs-target="#activeStaysModal" aria-label="See active stays summary"></button>
-  </div></div>
-  <div class="col-6 col-xl-3"><div class="kpi-card glass">
-    <div class="kpi-main"><span class="kpi-badge tone-wood"><svg class="kpi-icon"><use href="#i-bed"/></svg></span>
-      <div class="kpi-text"><div class="kpi-title">Total Stays</div><div class="kpi-value"><?php echo $kStayTot; ?></div></div></div>
-    <div class="kpi-foot">Every booking ever made, all rooms combined</div>
-  </div></div>
-</div>
 <?php if($addedRoom): ?>
 <div class="alert alert-warning alert-dismissible d-flex flex-wrap align-items-center gap-2">
   <span><b><?php echo esc($addedRoom['room_name']); ?></b> was added as <b>Pending</b> — it is not visible on the site until you approve it.</span>
@@ -125,10 +104,20 @@ admin_strip('Rooms','Check, add and edit units', '');
 </div>
 <?php endif; ?>
 <?php echo toast_script($msg); ?>
-<div class="ad-card glass tool-card"><div class="toolbelt">
+<div class="ad-card glass tool-card book-toolbar">
+<div class="status-chips" aria-label="Filter rooms by status">
+<?php $chips=['all'=>'All','active'=>'Active','pending'=>'Pending'];
+foreach($chips as $v=>$lbl): $cnt=$v==='all'?$kUnits:($v==='active'?$kLive:$kPendAppr); ?>
+<a class="status-chip<?php echo $fst===$v?' on':''; ?>" href="<?php echo esc($chipUrl($v)); ?>"<?php echo $fst===$v?' aria-current="page"':''; ?>><?php echo $lbl; ?><b><?php echo $cnt; ?></b></a>
+<?php endforeach; ?>
+<span class="status-gap" aria-hidden="true"></span>
+<button type="button" class="status-chip status-chip-btn" data-bs-toggle="modal" data-bs-target="#freeTonightModal" title="See which rooms are free tonight" aria-label="See which rooms are free tonight">Free tonight<b><?php echo $kFree; ?></b></button>
+<button type="button" class="status-chip status-chip-btn" data-bs-toggle="modal" data-bs-target="#activeStaysModal" title="See active stays summary" aria-label="See active stays summary">Active stays<b><?php echo $kActive; ?></b></button>
+</div>
+<div class="toolbelt">
 <form method="get" data-toast-form class="tool-left">
 <input name="q" class="form-control" placeholder="Search name / color" value="<?php echo esc($q); ?>">
-<?php foreach(['fstart'=>$fs,'fend'=>$fe,'fstatus'=>$fst] as $k=>$v): ?><input type="hidden" name="<?php echo $k; ?>" value="<?php echo esc($v); ?>"><?php endforeach; ?>
+<?php foreach(['fstart'=>$fs,'fend'=>$fe] as $k=>$v): ?><input type="hidden" name="<?php echo $k; ?>" value="<?php echo esc($v); ?>"><?php endforeach; ?><input type="hidden" name="fstatus" value="<?php echo esc($fst); ?>">
 <button class="icon-btn" title="Search"><svg class="nav-ic"><use href="#i-search"/></svg></button>
 <a href="rooms.php" title="Refresh" class="icon-btn"><svg class="nav-ic"><use href="#i-refresh"/></svg></a>
 </form>
@@ -136,11 +125,9 @@ admin_strip('Rooms','Check, add and edit units', '');
 <div class="filter-wrap">
 <button type="button" class="icon-btn filter-btn" aria-expanded="false" title="Filter"><svg class="nav-ic"><use href="#i-filter"/></svg></button>
 <div class="filter-panel"><form method="get" class="row g-2">
-<input type="hidden" name="q" value="<?php echo esc($q); ?>">
+<input type="hidden" name="q" value="<?php echo esc($q); ?>"><input type="hidden" name="fstatus" value="<?php echo esc($fst); ?>">
 <div class="col-6"><label class="form-label">Start date</label><input type="date" name="fstart" class="form-control" value="<?php echo esc($fs); ?>"></div>
 <div class="col-6"><label class="form-label">End date</label><input type="date" name="fend" class="form-control" value="<?php echo esc($fe); ?>"></div>
-<div class="col-12"><label class="form-label">Status</label><select name="fstatus" class="form-select">
-<option value="all">All</option><option value="pending" <?php echo $fst==='pending'?'selected':''; ?>>Pending approval</option><option value="active" <?php echo $fst==='active'?'selected':''; ?>>Active (live)</option></select></div>
 <div class="col-6"><button class="btn btn-ocean w-100">Apply</button></div>
 <div class="col-6"><a href="rooms.php" class="btn btn-secondary w-100">Reset</a></div>
 </form></div>

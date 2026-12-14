@@ -1276,8 +1276,6 @@ body.theme-paper .book-table.rooms-grid table{min-width:1200px;}
 .room-state.busy{color:var(--pp-muted,#6E7A85);}
 
 /* Whole KPI card opens one of the view-only modals */
-.kpi-hit{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;background:transparent;cursor:pointer;border-radius:inherit;z-index:2;}
-.kpi-hit:focus-visible{outline:2px solid var(--pp-ocean,#0A4A7A);outline-offset:-4px;}
 
 /* Guard password field: hide the browser's native reveal eye,
    we already provide the toggle button (Edge showed two). */
@@ -1709,3 +1707,8 @@ body.theme-paper .eav-cknote__x:hover{background:#F4F1EA;color:var(--pp-ink);}
 body.theme-paper .eav-cknote__x:focus-visible{outline:2px solid var(--pp-ocean);outline-offset:2px;}
 @media (max-width:575.98px){body.theme-paper .eav-ck-stack{top:10px;left:10px;right:10px;width:auto;}}
 @media (prefers-reduced-motion:reduce){body.theme-paper .eav-cknote{transition:none;transform:none;}}
+
+/* List pages: KPI-free tabbed toolbars (v0.24.21) */
+body.theme-paper .status-chips .status-gap{flex:1 1 auto;min-width:0;}
+body.theme-paper .status-chip-btn{font-family:inherit;line-height:inherit;cursor:pointer;}
+body.theme-paper .status-chip-btn:focus-visible{outline:2px solid var(--pp-ocean);outline-offset:2px;}

@@ -44,10 +44,10 @@ $ftrPhone = site_info('phone'); $ftrEmail = site_info('email'); $ftrFb = site_in
   </div>
 </div>
 <!-- Offline mode: local bundle. CDN fallback: https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js -->
-<script src="assets/js/main.js?v=20261214a"></script>
+<script src="assets/js/main.js?v=20261214b"></script>
 <script src="assets/js/uploads.js?v=20261208c"></script>
 <script src="assets/js/motion.js?v=20261207p"></script>
-<script src="assets/js/chime.js?v=20261214a"></script>
-<script src="assets/js/checkin-notify.js?v=20261214a"></script>
+<script src="assets/js/chime.js?v=20261214b"></script>
+<script src="assets/js/checkin-notify.js?v=20261214b"></script>
 </body>
 </html>

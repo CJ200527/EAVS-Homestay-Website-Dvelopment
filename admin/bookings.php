@@ -200,57 +200,23 @@ admin_shell_open('Booking','book',false,false,'paper');
 echo '<link rel="stylesheet" href="../assets/css/receipt.css?v=20261207n"><script defer src="../assets/js/receipt.js?v=20261207n"></script><script defer src="../assets/js/booking-desk.js?v=20261208b"></script>';
 admin_strip('Booking','Manage reservations', '');
 
-// KPIs (global pipeline — ignore search/filter)
-$kToday=date('Y-m-d');
-$kArriving=(int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE booking_status='Confirmed' AND check_in='$kToday'")->fetch_assoc()['c'];
-$kConfirmed=(int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE booking_status='Confirmed'")->fetch_assoc()['c'];
-$kIn=(int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE booking_status IN ('Confirmed','CheckedIn') AND check_in='$kToday'")->fetch_assoc()['c'];
-$kOut=(int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE booking_status IN ('Confirmed','CheckedIn') AND check_out='$kToday'")->fetch_assoc()['c'];
-$kMove=$kIn+$kOut;
-$kUnpaid=$conn->query("SELECT COUNT(*) c, COALESCE(SUM(total_amount-amount_paid),0) s FROM bookings WHERE payment_status<>'Fully Paid' AND booking_status<>'Declined'")->fetch_assoc();
-$kUnpaidN=(int)$kUnpaid['c']; $kUnpaidS=(float)$kUnpaid['s'];
+// Status tab counts + verification badge (global pipeline — ignore search/filter)
 $kVerify=(int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE booking_status='Confirmed' AND payment_verified_at IS NULL")->fetch_assoc()['c'];
-$kPaidN=(int)$conn->query("SELECT COUNT(*) c FROM bookings WHERE payment_status='Fully Paid'")->fetch_assoc()['c'];
 $kTot=(int)$conn->query("SELECT COUNT(*) c FROM bookings")->fetch_assoc()['c'];
-$kBySt=$conn->query("SELECT booking_status s,COUNT(*) c FROM bookings GROUP BY booking_status")->fetch_all(MYSQLI_ASSOC);
-$kStParts=[]; foreach($kBySt as $r)$kStParts[]=(int)$r['c'].' '.$r['s'];
-$kMap=[]; foreach($kBySt as $r)$kMap[$r['s']]=(int)$r['c'];
+$kMap=[];
+$kBySt=$conn->query("SELECT booking_status s,COUNT(*) c FROM bookings GROUP BY booking_status");
+while($kRow=$kBySt->fetch_assoc()) $kMap[$kRow['s']]=(int)$kRow['c'];
 $chipUrl=function($v) use ($q,$rm){
   return 'bookings.php?filter='.$v.($q!==''?'&q='.urlencode($q):'').($rm>0?'&room='.$rm:'');
 };
 ?>
-<div class="row g-3 mb-3">
-  <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
-    <div class="kpi-main"><span class="kpi-badge tone-cyan"><svg class="kpi-icon"><use href="#k-inbox"/></svg></span>
-      <div class="kpi-text"><div class="kpi-title">Arriving Today</div><div class="kpi-value" data-count="<?php echo $kArriving; ?>"><?php echo $kArriving; ?></div></div></div>
-    <div class="kpi-foot"><?php echo $kConfirmed; ?> confirmed &amp; upcoming<span class="kpi-go">View →</span></div>
-    <a class="stretched-link" href="bookings.php?filter=Confirmed" aria-label="View confirmed bookings"></a>
-  </div></div>
-  <div class="col-6 col-xl-3"><div class="kpi-card glass">
-    <div class="kpi-main"><span class="kpi-badge tone-green"><svg class="kpi-icon"><use href="#i-bell"/></svg></span>
-      <div class="kpi-text"><div class="kpi-title">Today's Movements</div><div class="kpi-value" data-count="<?php echo $kMove; ?>"><?php echo $kMove; ?></div></div></div>
-    <div class="kpi-foot"><?php echo $kIn; ?> arrivals · <?php echo $kOut; ?> departures</div>
-  </div></div>
-  <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
-    <div class="kpi-main"><span class="kpi-badge tone-wood"><svg class="kpi-icon"><use href="#k-peso"/></svg></span>
-      <div class="kpi-text"><div class="kpi-title">Money to Collect</div><div class="kpi-value kpi-value-money"><?php echo peso($kUnpaidS); ?></div></div></div>
-    <div class="kpi-foot"><?php echo $kUnpaidN; ?> booking<?php echo $kUnpaidN===1?'':'s'; ?> · <?php echo $kVerify; ?> awaiting verification · <?php echo $kPaidN; ?> fully paid<?php if($kVerify): ?><span class="kpi-go">Verify →</span><?php endif; ?></div>
-    <?php if($kVerify): ?><a class="stretched-link" href="bookings.php?filter=verify" aria-label="Verify payments"></a><?php endif; ?>
-  </div></div>
-  <div class="col-6 col-xl-3"><div class="kpi-card glass has-link">
-    <div class="kpi-main"><span class="kpi-badge"><svg class="kpi-icon"><use href="#i-book"/></svg></span>
-      <div class="kpi-text"><div class="kpi-title">Total Bookings</div><div class="kpi-value" data-count="<?php echo $kTot; ?>"><?php echo $kTot; ?></div></div></div>
-    <div class="kpi-foot"><?php echo esc(implode(' · ',$kStParts)); ?><span class="kpi-go">View all →</span></div>
-    <a class="stretched-link" href="bookings.php" aria-label="View all bookings"></a>
-  </div></div>
-</div>
 <?php echo toast_script($msg, 'error'); ?>
 <?php if($nbOpen): ?><script>document.addEventListener('DOMContentLoaded',function(){var m=document.getElementById('newBook');if(m&&window.bootstrap)bootstrap.Modal.getOrCreateInstance(m).show();});</script><?php endif; ?>
 <div class="ad-card glass tool-card book-toolbar">
 <div class="status-chips" aria-label="Filter by status">
 <?php $chips=['all'=>'All','verify'=>'To verify','Confirmed'=>'Confirmed','CheckedIn'=>'Checked in','CheckedOut'=>'Checked out','Completed'=>'Completed','Declined'=>'Declined'];
 foreach($chips as $v=>$lbl): $cnt=$v==='all'?$kTot:($v==='verify'?$kVerify:($kMap[$v]??0)); ?>
-<a class="status-chip<?php echo $f===$v?' on':''; ?>" href="<?php echo esc($chipUrl($v)); ?>"><?php echo $lbl; ?><b><?php echo $cnt; ?></b></a>
+<a class="status-chip<?php echo $f===$v?' on':''; ?>" href="<?php echo esc($chipUrl($v)); ?>"<?php echo $f===$v?' aria-current="page"':''; ?>><?php echo $lbl; ?><b><?php echo $cnt; ?></b></a>
 <?php endforeach; ?>
 </div>
 <div class="toolbelt">
@@ -265,11 +231,7 @@ foreach($chips as $v=>$lbl): $cnt=$v==='all'?$kTot:($v==='verify'?$kVerify:($kMa
     <button type="button" class="icon-btn filter-btn" aria-expanded="false" title="Filter"><svg class="nav-ic"><use href="#i-filter"/></svg></button>
     <div class="filter-panel"><form method="get" class="row g-2">
       <input type="hidden" name="q" value="<?php echo esc($q); ?>">
-      <div class="col-12"><label class="form-label">Status</label><select name="filter" class="form-select">
-        <?php foreach(['all'=>'All','verify'=>'Awaiting verification','Confirmed'=>'Confirmed','CheckedIn'=>'Checked in','CheckedOut'=>'Checked out','Completed'=>'Completed','Declined'=>'Declined'] as $v=>$lbl): ?>
-        <option value="<?php echo $v; ?>" <?php echo $f===$v?'selected':''; ?>><?php echo $lbl; ?></option>
-        <?php endforeach; ?>
-      </select></div>
+      <input type="hidden" name="filter" value="<?php echo esc($f); ?>">
       <div class="col-12"><label class="form-label">Room</label><select name="room" class="form-select"><option value="0">All rooms</option>
         <?php foreach($rooms as $r): ?><option value="<?php echo $r['id']; ?>" <?php echo $rm==$r['id']?'selected':''; ?>><?php echo esc($r['room_name']); ?></option><?php endforeach; ?>
       </select></div>
