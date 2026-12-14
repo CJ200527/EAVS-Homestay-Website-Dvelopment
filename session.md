@@ -222,3 +222,11 @@
 - Sync every source edit to `C:\xampp\htdocs\EAVS Homestay Website Development\` with the exact relative path; never dump into `assets/` root. Bump `?v=` after CSS/JS edits.
 - Do NOT edit `Images of the Place/` originals. Web images: `assets/images/room1|room2|outside|rooms/`, logo `assets/images/logo.jpg`.
 - No file deletions without explicit owner confirmation.
+
+## v0.24.20 status (2026-12-14)
+- Check-in notifications backend: `checkin_notify_schedule()`, `booking_checkin_reminder_message()`, `checkin_notifications_run()` (T-10 + due, idempotent stamps, late skip), `checkin_notify_item()`, `checkin_notifications_feed()`, `checkin_cron_run()`, `mail_is_placeholder()` filtering in `alert_recipients()`. New columns `bookings.checkin_notify_pre_at` / `checkin_notify_due_at` (database.sql, install.php, local DB altered).
+- Root `checkin-cron.php` token-guarded JSON endpoint (`token` param or `X-EAV-Token`, `dry=1` test); settings `cron_token` owner-only generate/regenerate in Settings → System health + "Guest check-in time alerts" switch in Alerts. Dry run verified local HTTP 200 with temp token (removed after test).
+- In-app bubbles: `assets/js/checkin-notify.js`, global `window.EAV_CHECKIN` config in `admin/layout.php` (admin feed) and `booking-success.php` (guest same-day booking), guest CSS in `style.css`, admin CSS scoped `body.theme-paper`; `?v=20261214a` bumped in header/footer/login/layout.
+- Guest extras/SEO: `find-booking.php`, `contact.php`, meta description + OG in `includes/header.php`, `sitemap.php`, `robots.txt`, footer links. Build-deploy + verify lists updated.
+- Docs: README.md, docs/deploy-checklist.md, docs/acceptance-smoke-sheet.md, AGENTS.md, CHANGELOG.md updated. Tests: `tools/test-checkin-notify.php` all pass (33), `tools/test-booking-mail.php` pass, `tools/verify.ps1` ALL GREEN after baseline refresh. Cron token generated live? pending deployment.
+- Live tasks pending in this release: deploy package excluding config/db.php, live ALTER for `checkin_notify_*` columns, remove live placeholder admin Merly, create/approve live admin "Cetrin Jr." via normal path, verify login + alert recipients, test mail, resolve live booking #3, refresh QA report, merge feature→main and push.

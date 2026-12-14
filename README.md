@@ -1,119 +1,162 @@
 # EAV's Homestay — Web-Based Booking & Management System
 
 2-room oceanfront vacation rental in Catohugan, Mahinog, Camiguin, Philippines.
-Guest-facing direct booking (no account) + secure admin dashboard for the owner.
+Guests book directly with no account; the owner and staff manage bookings, rooms,
+payments, users and reports from a role-based admin dashboard.
+
+Current release: **v0.24.20** (2026-12-14).
 
 ## 1. Business Overview
 
-**Name:** EAV's Homestay
-**Location:** Catohugan, Mahinog, Camiguin, 9101, Philippines
-**Contact:** +63 966 419 7812 | ricardo_macarine82@yahoo.com
-**Inventory:** Exactly 2 units, both large-capacity (up to ~6 guests)
+**Name:** EAV's Homestay  
+**Location:** Catohugan, Mahinog, Camiguin, 9101, Philippines  
+**Contact:** +63 966 419 7812 | ricardo_macarine82@yahoo.com (configurable in Settings)  
+**Inventory:** 2 active units (expandable via Admin → Rooms), ₱3,000/night each, up to 10 guests per unit.
 
-| Room | Price | Package |
-|------|-------|---------|
-| Room 1 — Brown Unit | ₱3,000/night | Base package **includes FREE 1-day scooter rental**. Wooden bunk beds, AC, flat-screen TV, hot/cold dispenser, private dining setup |
-| Room 2 — Blue Unit | ₱3,000/night (temporary, package TBD) | Queen bed, AC, flat-screen TV, mini-fridge, hot/cold dispenser, private wooden dining setup |
+| Room | Price | Highlights |
+|------|-------|------------|
+| Room 1 — Brown Unit | ₱3,000/night | FREE 1-day scooter, wooden bunk beds, AC, TV, hot/cold water, private dining setup |
+| Room 2 — Blue Unit | ₱3,000/night | Queen bed, AC, TV, mini-fridge, hot/cold water, private wooden dining setup |
 
-**Property highlights:** oceanfront exterior, large grassy lawn, palm trees, walking distance to sea.
-**Free Wi-Fi** is provided throughout the homestay (network details are given to the guest at check-in — deliberately not published on the public site).
-**Check-in from 2:00 PM · Check-out by 11:00 AM.**
-**Brand theme:** ocean blue (#0A4A7A) + white, accented with warm wood/cream (#C8A97E / #FFF8EC) matching interior furniture.
+**Free Wi-Fi** is provided throughout the property (credentials are given at check-in and are never published on the public site).  
+**Check-in from 2:00 PM · Check-out by 11:00 AM** (both editable in Settings → Booking).  
+**Brand palette:** ocean `#0A4A7A` / `#0E6BA8`, cream `#FFF8EC`, wood `#C8A97E`, ink `#1A2A3A`, gray `#F4F1EA`; Georgia serif headings, Segoe UI body, system fonts only.
 
-## 2. Business Process Flow
+Room content (bed type, amenities, perk notes, photos and tour areas: outside/room/dining/bathroom/kitchen) is database-driven; room covers come from `rooms.profile_image` via `room_cover()`.
 
-```
-GUEST (no login)
-  1. Browse landing (hero: exterior + lawn) -> Rooms -> Room details (gallery + amenities)
-  2. Pick check-in / check-out + room -> live availability check (AJAX)
-  3. Fill direct form: Name, Phone, No. of Guests  (NO email is collected or stored)
-  4. Agree to the Terms & Conditions (required checkbox + terms.php)
-  5. Choose payment option: Advance (₱1,000 reservation fee) | Full, and method: Cash (on arrival) | GCash | Maya (+ proof screenshot for e-wallets)
-  6. Submit -> booking is CONFIRMED INSTANTLY and the dates are reserved; receipt modal opens (Save PNG / Confirm / Close)
+## 2. Feature Summary
 
-  v0.12 changed this deliberately. Previously a booking sat at Pending until an
-  admin approved it, and Pending did NOT block inventory -- so two guests could
-  pay for the same night and the second one got rejected after paying. Now a
-  booking reserves its dates the moment it is created.
+**Guest site (no login):**
+- Landing page: hero, about/mosaic gallery with lightbox, room galleries by tour area, amenities with reduced-motion-safe animations, database-driven KPIs, booking bar, contact section.
+- Rooms list with filter chips (All stays / Groups / Free scooter), sorting and live count; Room details with 5-part room tour and empty-area slots.
+- Booking form in three panels (stay → details → payment): live availability check, guest cap per room, GCash or Bank transfer only, **proof upload required**, Advance (reservation fee) or Full payment, terms checkbox.
+- Submit creates a `Confirmed` booking immediately; dates are reserved for 24 hours while payment is verified. Receipt modal opens with a confirmation chime and Save as PNG.
+- Booking lookup (`find-booking.php`): booking reference + email opens the receipt only when both match. Contact form (`contact.php`) emails the owner via the same offline-first mailer. Email required on bookings; privacy-preserving receipt access.
+- SEO basics: meta description/OG tags, `robots.txt`, dynamic `sitemap.php`.
 
-ADMIN (session-guarded, roles: owner / staff)
-  1. Click Admin in nav -> blurred curtain rolls down with Welcome Back card (Back rolls it up); or open `admin/login.php` directly
-  2. Login (owner `admin/123`; staff created by owner, no public signup) -> Navi-themed shell: categorized sidebar (Dashboard, Booking, Rooms, Users owner-only, Logout bottom), unified glass strip (title + actions + bell + user)
-  3. Dashboard: KPI sparklines, room timeline, Revenue (pointy area chart + 3/6/12m filter), Occupancy (30/60/90d filter), Recent Activity
-  4. Booking page: uniform toolbar `[search+refresh] … [funnel+Create]` -> table -> View / Edit / Mark-Fully-Paid + overflow (Check-in, Check-out, Complete, Decline). No approval step. Declining releases the dates.
-  5. Rooms page: check/add/edit/delete rooms (new rooms start Pending, Approve goes live; delete blocked if bookings exist)
-  6. Users page (owner): create staff/owner, on/off toggle, delete (last owner protected)
-```
+**Admin dashboard (Coastal Editorial theme, all pages):**
+- Login with lockout, pending/deactivated messaging, onboarding briefing + optional chime; Admin curtain login from the guest nav.
+- Role-based accounts: **owner / admin / staff**; new accounts require first/last name, unique email, PH mobile (`+63 9XX XXX XXXX`), profile photo and password ≥8 chars with upper + lower + number + symbol. New accounts start **Pending** and must be approved by the owner; the last active owner is protected.
+- Dashboard: masthead, glance items with date ranges, KPIs, room timeline, revenue chart, occupancy, top rooms and recent activity.
+- Booking desk: filters/search, view/edit, record/verify payments, check-in/out/complete, cancel/refund, receipts, two-step password-guarded destructive actions, audit ledger in `booking_events`.
+- Rooms register: custom room photos (cover + gallery with area tags), add/edit/approve/deactivate/delete, view-only Today/Tomorrow/Active-stays modals.
+- Reports hub: Booking Register, Revenue and Occupancy with date ranges, CSV/PDF exports and linked KPI cards.
+- Six-tab Settings (`profile | homestay | booking | alerts | preferences | system`): owner-only homestay/booking/alerts/system-task controls, per-account profile and preferences, read-only system health, cron token generator and scheduled-task card.
+- Alerts: new booking, sign-in, arrival-day reminder, check-in time notifications (guest + admin), with placeholder-address filtering for admin recipients.
+- Mobile: compact sticky admin header on phones, slide-in ocean drawer, bottom-sheet filter/notification panels, scroll memory and no frozen columns ≤991.98 px.
 
-**Overlap rule (v0.12):** a booking reserves its dates **the instant it is created** — `Confirmed` and `CheckedIn` block inventory; only `Declined` releases the dates. Check-then-insert runs inside a transaction with `SELECT … FOR UPDATE` on the room row, so two simultaneous submissions cannot both claim the same night.
+**Payments and money rules:**
+- `total = nights × room price`; non-refundable reservation fee deducted (defaults ₱1,000). Advance pays the fee; Full pays the total.
+- `bookings.amount_paid` is written only through `config/money.php` (`money_record_payment` / `money_event`). Verification records the reservation fee; later payments are recorded from the Booking desk.
+- Cancellation refund = `max(0, amount_paid − fee stored on the booking)`; overpaid balances are refundable.
+- Overlap guard runs inside a transaction with `SELECT … FOR UPDATE` on the room row using the quoted list `('Confirmed','CheckedIn')`; only `Declined` releases dates.
+- Guest lifecycle emails: acknowledgement on booking (pending vs verified receipt wording), recorded payment follow-ups, both cancellation types, check-in, check-out, plus check-in time alerts.
 
-**Payment model:** `total = nights × ₱3,000`. A **non-refundable ₱1,000 reservation fee** is deducted. `Advance` pays the fee only; `Full` pays the total; `Cash` collects nothing up front. `amount_paid` records what was actually received so the cancellation refund is computable: refund = `max(0, amount_paid − 1,000)`. The admin's **Mark Fully Paid** action requires a proof photo.
+**Check-in time notifications (v0.24.20):**
+- Guest email + admin alert **10 minutes before** `check_in_time` and again **at check-in time**.
+- Idempotent state columns on `bookings`: `checkin_notify_pre_at`, `checkin_notify_due_at` (stamped only when mail transport accepts at least one message). A late task skips the T-10 mail and sends only the check-in-time alert.
+- In-app app-style notification bubbles (`assets/js/checkin-notify.js`) on admin pages (confirmed bookings today) and on the guest's receipt page for same-day check-ins, with chime, keyboard/close button and per-session de-duplication. These are in-app/email alerts, not a Facebook Messenger integration.
+- Token-guarded JSON endpoint **`checkin-cron.php`** (`?token=<cron_token>` or header `X-EAV-Token`; `&dry=1` for a safe test) runs stale-hold expiry, arrival reminders and the check-in notifications, then returns `{ok, version, ran_at, dry_run, expired, reminders, notifications:{pre,due,admin,ready}, feed}`. `feed` is designed for a future companion app.
 
 ## 3. Tech Stack
 
-- Backend: PHP 8.2 native (no framework), mysqli prepared statements
-- Database: MariaDB 10.4 / MySQL (via XAMPP), schema in `database.sql` (+ `install.php` migrator)
-- Frontend: HTML5, CSS3, vanilla JS, Bootstrap 5.3 **vendored locally** (`assets/vendor/`, zero CDN at runtime = offline-ready)
-- Design: Telly-inspired layout, Georgia serif headings (system fonts, no webfonts), pill-arrow buttons — see `AGENTS.md`
-- Local server: XAMPP (Apache + MySQL) — PHP 8.2.12 verified
-- Images: real photos in `assets/images/room1|room2|outside/`, originals in `Images of the Place/` (never edit)
-
-No build step, no composer, no npm.
+- Backend: PHP 8.1+ native (verified 8.2.12), mysqli prepared statements, session auth.
+- Database: MariaDB 10.4 / MySQL; schema in `database.sql`, idempotent local/mirror setup in `install.php` (never upload `install.php`).
+- Frontend: HTML5, CSS3, vanilla JS; Bootstrap 5.3 vendored in `assets/vendor/` — **zero CDN, zero webfonts, no npm/composer build step**; runs offline.
+- Mail: PHP `mail()` with host-aligned From address (`mail_from_address()`), RFC 2047 subjects, freemail Reply-To guard; guest mail stays silent on localhost/127.0.0.1/::1.
+- Uploads: single pipeline `config/image.php` (`image_store`), 50 MB max, GD downscale when available; proofs under `uploads/proofs/` (not executable), room photos under `assets/images/rooms/`, avatars under `assets/images/profiles/`.
+- PDF exports: self-contained PHP generator (`config/pdf.php`), no external library.
+- Local server: XAMPP (Apache + MySQL). Live: Alwaysdata (`eavshomestay.alwaysdata.net`, web root `/home/eavshomestay/www`).
 
 ## 4. Project Structure
 
 ```
-index.php, rooms.php, room-details.php, booking.php, booking-success.php, terms.php
-check-availability.php (JSON: available, nights, total)
+index.php, rooms.php, room-details.php, booking.php, booking-success.php,
+terms.php, contact.php, find-booking.php, check-availability.php,
+checkin-cron.php, sitemap.php, robots.txt, .htaccess
 admin/            login, logout, auth, layout, dashboard, bookings, rooms, users,
-                  settings, reports + report-bookings/revenue/occupancy
-config/           db.php, helpers.php, money.php, image.php, pdf.php, session.php
-includes/         header.php, footer.php, terms-content.php
-assets/           css/, js/, images/ (logo, room1, room2, outside), vendor/bootstrap
+                  settings, reports + report-bookings/revenue/occupancy, report_common
+config/           db.php, helpers.php, money.php, image.php, pdf.php, session.php,
+                  room-save.php, booking-save.php
+includes/         header.php, footer.php, terms-content.php, booking-receipt.php
+assets/           css/, js/ (main, motion, gallery, offers, receipt, admin,
+                  booking-desk, room-editor, uploads, chime, checkin-notify, …),
+                  images/ (logo, room1, room2, outside, rooms/, profiles/),
+                  vendor/bootstrap
 uploads/proofs/   guest payment proofs (never executed; see uploads/.htaccess)
-database.sql      schema for phpMyAdmin import
+database.sql      full schema + seed
 install.php       local first-run helper (never upload)
 script/           demo inject/remove tools (never upload)
-tools/            verify.ps1, build-deploy.ps1, local seeders (never upload)
-docs/             QA report, ERP analysis, Gantt chart, activity diagrams, deploy checklist
-deploy/           generated upload package (git-ignored; rebuild with build-deploy.bat)
-Images of the Place/ (originals) · _backup_original_20250928/
+tools/            verify.ps1, build-deploy.ps1, tests and local seeders (never upload)
+docs/             QA report, ERP analysis, Gantt chart, activity diagrams,
+                  deploy checklist, acceptance smoke sheet, room media plan
+deploy/           generated upload package (git-ignored)
+Images of the Place/ (originals) · _backup_original_*
 README.md, CHANGELOG.md, session.md, AGENTS.md
 ```
 
-## 5. Run on a New Device (Fresh Install)
+## 5. Run Locally (Fresh Install)
 
-Required download first: **XAMPP for Windows with PHP 8.2** from https://www.apachefriends.org/
+Required: **XAMPP for Windows with PHP 8.2** — https://www.apachefriends.org/
 
-1. Install + open XAMPP Control Panel -> Start **Apache** + **MySQL**
-2. Copy this project folder to `C:\xampp\htdocs\EAVS Homestay Website Development\`
-   (URL-encode spaces: `http://localhost/EAVS%20Homestay%20Website%20Development/index.php`)
-   Short alias also works if you copy to `C:\xampp\htdocs\EAVS\`
-3. Create DB either way:
-   - Option A (recommended): visit `http://localhost/<folder>/install.php` (creates DB + admin hash)
-   - Option B: `http://localhost/phpmyadmin` -> Import `database.sql`
-4. Login admin: `http://localhost/<folder>/admin/login.php` — user `admin`, pass `123`
-5. Guest site: `http://localhost/<folder>/index.php`
+1. Open XAMPP Control Panel → Start **Apache** and **MySQL**.
+2. Copy the project folder to `C:\xampp\htdocs\EAVS Homestay Website Development\`.
+3. Create the database either way:
+   - Option A (recommended): visit `http://localhost/EAVS%20Homestay%20Website%20Development/install.php` (creates DB, tables, upgrades and seeds).
+   - Option B: phpMyAdmin → Import `database.sql`.
+4. If the DB already existed before v0.24.20, add the new columns:
+   ```sql
+   ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checkin_notify_pre_at DATETIME NULL DEFAULT NULL;
+   ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checkin_notify_due_at DATETIME NULL DEFAULT NULL;
+   ```
+5. Sign in at `admin/login.php` — seeded demo owner `admin` / `123` (change immediately outside local demos).
+6. Guest site: `index.php`. DB defaults: host `localhost`, user `root`, empty password, database `eavs_homestay`.
 
-DB defaults: host `localhost`, user `root`, pass empty, db `eavs_homestay`.
+## 6. Verification & Tests
 
-## 6. Status & Next
+Run after every change block:
 
-Current: v0.22.0 (2026-12-06) — Coastal Editorial admin, money ledger with staff verification,
-24 h holds, owner/admin/staff accounts with approval, six-tab Settings, reports + CSV/PDF,
-offline guest site, QA passed. Database is clean (0 bookings) with both active rooms and the
-seeded owner account; run `script/inject-demo.php` before an analytics presentation.
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1
+```
 
-Next: deploy with the generated package (section 7) → final demo rehearsal (WiFi off) on 2026-12-07.
+It checks source ↔ XAMPP mirror parity, lints every PHP file, scans rendered admin pages for leaked tags/PHP errors, checks guest/admin routes and cron token rejection, runs a self-cleaning booking POST smoke test, and fails on new Apache error-log entries from the app.
 
-## 7. Deployment
+Focused suites (run from the project root with XAMPP MySQL started):
 
-1. Double-click **`build-deploy.bat`** — rebuilds `deploy/eavs-homestay/` (63 runtime files).
-2. Upload the contents of that folder to the host's web root; import `database.sql` in phpMyAdmin.
-3. Edit `config/db.php` with the host's database credentials.
-4. Sign in as `admin / 123` and change the password immediately.
+```powershell
+C:\xampp\php\php.exe -d disable_functions=mail tools\test-booking-mail.php
+C:\xampp\php\php.exe -d disable_functions=mail tools\test-checkin-notify.php
+node tools\test-motion.js
+node tools\test-receipt.js
+node tools\test-booking-editor.js
+node tools\test-booking-media.js
+node tools\test-offers.js
+node tools\test-upload-lifecycle.js
+python tools\test-booking-desk.py
+python tools\test-users.py
+python tools\test-room-http.py
+```
 
-Step-by-step click guide: `docs/deploy-checklist.md`. Never upload `install.php`, `script/`,
-`tools/`, `docs/`, `database.sql` or the original photo folders — the package already excludes them.
+`test-checkin-notify.php` covers placeholder filtering, T-10/due windows, late-run skip, guest toggle, transport-failure retry, idempotency, feed shape and dry-run safety using temporary tables and a fake `mail()` transport.
 
-Sync rule: source of truth is this folder; mirror every change to `C:\xampp\htdocs\EAVS Homestay Website Development\` (exact relative paths — `css/`+`js/` subfolders, never `assets/` root). Bump `?v=` on CSS/JS after style/script edits. See `CHANGELOG.md` for history, `session.md` for handoff, `AGENTS.md` for agent rules.
+## 7. Deployment (Alwaysdata)
+
+1. **Back up** the live DB (phpMyAdmin export) and note the live `config/db.php` credentials.
+2. **Migrate the live DB first** (additive, old code ignores new columns):
+   ```sql
+   ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checkin_notify_pre_at DATETIME NULL DEFAULT NULL;
+   ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checkin_notify_due_at DATETIME NULL DEFAULT NULL;
+   ```
+3. **Build the package**: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-deploy.ps1` → `deploy/eavs-homestay/` (runtime files only; excludes `install.php`, `tools/`, `docs/`, `script/`, `database.sql`, originals, `.git`, deploy folder). It ships the local `config/db.php`, so **never overwrite the live `config/db.php`** — exclude it when uploading (SSH/tar) or keep the live file untouched if using a file manager.
+4. **Upload** the package over `/home/eavshomestay/www`, excluding `config/db.php`, verify file parity (MD5/SHA-256) and run remote `php -l` on changed PHP files. Keep a rollback archive of the previous files outside the web root.
+5. **Smoke test** guest pages, booking submit, admin login, Settings → System health, and the cron endpoint with `&dry=1`.
+6. **Scheduled task**: in Admin → Settings → System health (owner), click **Generate token**, copy the endpoint URL, and add an Alwaysdata scheduled task (every 5 minutes is ideal):
+   ```cron
+   */5 * * * * curl -fsS "https://eavshomestay.alwaysdata.net/checkin-cron.php?token=YOUR_TOKEN" >/dev/null 2>&1
+   ```
+   The same endpoint is callable from any external cron/app using the token query parameter or `X-EAV-Token` header. `&dry=1` runs the feed/readiness check without mail or writes.
+
+Full click-by-click runbook and rollback: `docs/deploy-checklist.md`.  
+Manual acceptance sheet: `docs/acceptance-smoke-sheet.md`.  
+Sync rule: source of truth is this folder; mirror every change to `C:\xampp\htdocs\EAVS Homestay Website Development\` (exact relative paths). Bump `?v=` in `includes/header.php`, `includes/footer.php`, `admin/login.php`, `admin/layout.php` after CSS/JS edits. See `CHANGELOG.md`, `session.md`, `AGENTS.md`.

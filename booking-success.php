@@ -54,6 +54,18 @@ $payLabel = $paymentSummary['pending'] ? 'Awaiting verification' : $b['payment_s
 </div>
 </div></div></div>
 <script src="assets/js/receipt.js?v=20261207n"></script>
+<?php
+// In-app check-in alerts for this guest booking (v0.24.20): only same-day check-ins.
+$ckGuestFeed = [];
+if (($b['booking_status'] ?? '') === 'Confirmed' && function_exists('checkin_notify_item')) {
+  $ckItem = checkin_notify_item($b);
+  if ($ckItem) {
+    $ckDue = (int)($ckItem['due_at'] ?? 0);
+    if (date('Y-m-d', $ckDue) === date('Y-m-d') && $ckDue > time() - 6 * 3600) $ckGuestFeed[] = $ckItem;
+  }
+}
+?>
+<script>window.EAV_CHECKIN = <?php echo json_encode(['role' => 'guest', 'chime' => true, 'items' => $ckGuestFeed], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;</script>
 <script>
 // Auto-open receipt on arrival and play the confirmation chime (chime.js, no audio files).
 // Phones block autoplay until the screen is touched: the first tap plays it, and a

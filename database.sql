@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS bookings (
   payment_verified_at DATETIME DEFAULT NULL,
   hold_expires_at DATETIME DEFAULT NULL,
   checkin_reminded_on DATE DEFAULT NULL,
+  checkin_notify_pre_at DATETIME DEFAULT NULL,
+  checkin_notify_due_at DATETIME DEFAULT NULL,
   booking_status ENUM('Confirmed','Declined','Completed','CheckedIn','CheckedOut') NOT NULL DEFAULT 'Confirmed',
   cancel_reason ENUM('guest','homestay','expired') DEFAULT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

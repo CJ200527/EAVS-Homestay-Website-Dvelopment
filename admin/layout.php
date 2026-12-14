@@ -30,8 +30,12 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
       if ($p) while ($r = $p->fetch_assoc()) { $need = empty($r['payment_verified_at']); $notif_items[] = ['t'=>($need ? 'Payment to verify' : 'Confirmed booking').' #'.$r['id'].' — '.$r['guest_name'],'s'=>$r['check_in'].' → '.$r['check_out']]; }
     }
     if (setting_bool('notif_arrivals', true)) {
-      $in = $db->query("SELECT guest_name FROM bookings WHERE booking_status IN ('Confirmed','CheckedIn') AND check_in='$today' LIMIT 5");
-      if ($in) while ($r = $in->fetch_assoc()) { $notif_items[] = ['t'=>'Check-in today — '.$r['guest_name'],'s'=>'Arrival']; }
+      $in = $db->query("SELECT id,guest_name,check_in FROM bookings WHERE booking_status IN ('Confirmed','CheckedIn') AND check_in='$today' LIMIT 5");
+      if ($in) while ($r = $in->fetch_assoc()) {
+        $sch = function_exists('checkin_notify_schedule') ? checkin_notify_schedule($r) : null;
+        $when = $sch ? date('g:i A', $sch['at']) : '';
+        $notif_items[] = ['t'=>'Check-in today — '.$r['guest_name'],'s'=>'Arrival'.($when ? ' · check-in '.$when : '')];
+      }
     }
     if (setting_bool('notif_departures', true)) {
       $out = $db->query("SELECT guest_name FROM bookings WHERE booking_status IN ('CheckedIn','Confirmed') AND check_out='$today' LIMIT 5");
@@ -39,6 +43,9 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
     }
     $notif_n = count($notif_items);
   }
+  // Check-in time notifications (v0.24.20): clean JSON feed for the app-style bubbles.
+  $GLOBALS['eavCheckinFeed'] = ($db instanceof mysqli && !$db->connect_error && function_exists('checkin_notifications_feed'))
+    ? checkin_notifications_feed($db) : [];
   // Login briefing (v0.23.5): what changed since the previous sign-in, once per login.
   $GLOBALS['eavChimeOn'] = $me ? ((int)($me['chime'] ?? 1) !== 0) : true;
   $GLOBALS['eavBrief'] = null; $GLOBALS['eavBriefChime'] = false;
@@ -74,7 +81,7 @@ function admin_shell_open($title, $active, $glass=false, $navi=false, $theme='')
 <title><?php echo htmlspecialchars($title); ?> - EAV's Admin</title>
 <link rel="icon" href="../assets/images/logo.jpg">
 <link href="../assets/vendor/bootstrap.min.css?v=20251017" rel="stylesheet">
-<link href="../assets/css/admin.css?v=20261208c" rel="stylesheet">
+<link href="../assets/css/admin.css?v=20261214a" rel="stylesheet">
 <link href="../assets/css/uploads.css?v=20261208c" rel="stylesheet">
 <link href="../assets/css/reports.css?v=20261121" rel="stylesheet">
 </head><body<?php $bc=trim(($navi?'navi':($glass?'glass-dash':'')).($theme?' theme-'.$theme:'').($reduce_motion?' reduce-motion':'')); echo $bc?' class="'.$bc.'"':''; ?>>
@@ -185,9 +192,12 @@ $GLOBALS['strip_notif_n']=$notif_n; $GLOBALS['strip_notif_items']=$notif_items;
 function admin_shell_close() { ?>
 </div></div>
 <script src="../assets/vendor/bootstrap.bundle.min.js?v=20251017"></script>
-<script src="../assets/js/admin.js?v=20261208c"></script>
+<script src="../assets/js/admin.js?v=20261214a"></script>
 <script src="../assets/js/uploads.js?v=20261208c"></script>
-<script src="../assets/js/chime.js?v=20261206m"></script>
+<script src="../assets/js/chime.js?v=20261214a"></script>
+<?php $ckFeed = $GLOBALS['eavCheckinFeed'] ?? []; ?>
+<script>window.EAV_CHECKIN = <?php echo json_encode(['role' => 'admin', 'chime' => !empty($GLOBALS['eavChimeOn']), 'items' => $ckFeed], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;</script>
+<script src="../assets/js/checkin-notify.js?v=20261214a"></script>
 <!-- Two-step guard: form[data-guard="1|2"] -> confirm -> (own password) -> submit. JS in admin.js. -->
 <div class="modal fade" id="guard1" tabindex="-1" aria-labelledby="guard1Title" aria-describedby="guard1Msg" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable eavm eavm-sm confirmation-dialog"><div class="modal-content">
 <div class="modal-header eavm-head"><span class="eavm-head__ic" aria-hidden="true"><svg class="nav-ic"><use href="#a-check"/></svg></span><div class="eavm-head__text"><span class="eavm-eyebrow">Review action</span><h5 class="modal-title serif" id="guard1Title">Please confirm</h5></div><button class="btn-close" data-bs-dismiss="modal" type="button" aria-label="Close confirmation"></button></div>

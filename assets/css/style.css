@@ -556,3 +556,28 @@ body.lb-open{overflow:hidden;}
   .advance-lock{align-items:flex-start;gap:.65rem;}
   .pay-grid--two{gap:.5rem;}
 }
+
+/* App-style check-in alerts (v0.24.20) — guest pages, checkin-notify.js */
+.eav-ck-stack{position:fixed;top:16px;right:16px;z-index:2100;display:flex;flex-direction:column;gap:10px;width:min(360px,calc(100vw - 24px));pointer-events:none;}
+.eav-cknote{pointer-events:auto;display:flex;align-items:flex-start;gap:12px;padding:13px 14px;border:1px solid rgba(10,74,122,.18);border-left:4px solid var(--ocean);border-radius:14px;background:var(--cream);color:var(--ink);box-shadow:0 14px 34px rgba(10,74,122,.18);opacity:0;transform:translateX(18px);transition:opacity .25s ease,transform .25s ease;}
+.eav-cknote.in{opacity:1;transform:translateX(0);}
+.eav-cknote--due{border-left-color:var(--wood);}
+.eav-cknote__ic{flex:0 0 38px;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--ocean);color:var(--cream);}
+.eav-cknote--due .eav-cknote__ic{background:var(--wood);color:var(--ink);}
+.eav-cknote__body{min-width:0;display:flex;flex-direction:column;gap:2px;line-height:1.35;}
+.eav-cknote__eyebrow{font-size:.68rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ocean2);}
+.eav-cknote__title{font-family:Georgia,'Times New Roman',serif;font-size:1rem;color:var(--ocean);}
+.eav-cknote--due .eav-cknote__title{color:var(--ink);}
+.eav-cknote__text{font-size:.84rem;color:#3c4c5c;}
+.eav-cknote__link{align-self:flex-start;margin-top:3px;font-size:.8rem;font-weight:600;color:var(--ocean);text-decoration:none;}
+.eav-cknote__link:hover{color:var(--ocean2);text-decoration:underline;}
+.eav-cknote__x{flex:0 0 auto;margin-left:auto;border:0;background:none;color:#6b7c8a;font-size:1.25rem;line-height:1;padding:2px 4px;border-radius:6px;cursor:pointer;}
+.eav-cknote__x:hover{color:var(--ink);background:rgba(10,74,122,.07);}
+@media (max-width:575.98px){
+  .eav-ck-stack{top:10px;left:10px;right:10px;width:auto;}
+  .eav-cknote{transform:translateY(-12px);}
+  .eav-cknote.in{transform:translateY(0);}
+}
+@media (prefers-reduced-motion:reduce){
+  .eav-cknote{transition:none;transform:none;}
+}

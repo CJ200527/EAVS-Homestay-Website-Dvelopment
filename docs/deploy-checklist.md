@@ -1,187 +1,89 @@
-# Deployment checklist — EAV's Homestay
+# Deployment checklist — EAV's Homestay (v0.24.20)
 
-One page, click-only. Build the upload package first: double-click **`build-deploy.bat`**
-in the project root (it runs `tools/build-deploy.ps1`). Upload the contents of
-**`deploy/eavs-homestay/`** — 64 runtime files, no development tools.
+Two paths: first-time install on a shared host (click-only) and updating the
+existing **Alwaysdata** live site. Never upload development files: `install.php`,
+`script/`, `tools/`, `docs/`, `database.sql`, `Images of the Place/`,
+`_backup_original_*`, `.git/`, `.freebuff/`, `deploy/`.
 
-## What the host needs
+## A. First-time install (cPanel/phpMyAdmin style)
 
-- PHP 8.1 or newer, MySQL/MariaDB, and HTTPS.
-- A control panel with **File Manager** and **phpMyAdmin** (cPanel is the common one).
-- The project's `database.sql` file (kept in the project folder, never uploaded).
+**Host needs:** PHP 8.1+ with `mysqli`, `gd`, `mbstring`, `fileinfo`; MySQL/MariaDB; HTTPS; `upload_max_filesize=50M`, `post_max_size=256M`, timezone `Asia/Manila`.
 
-## 1. Create the database
+1. **Database:** panel → MySQL Databases → create database `eavs_homestay` and a user with All Privileges; note host, DB name, user, password.
+2. **Import:** phpMyAdmin → select DB → Import → `database.sql` → Go. Confirm tables: `admins`, `rooms`, `room_images`, `bookings`, `booking_events`, `settings`, `login_attempts`.
+3. **Build package:** double-click `build-deploy.bat` (or `powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-deploy.ps1`) → `deploy/eavs-homestay/`.
+4. **Upload:** upload everything inside `deploy/eavs-homestay/` to the web root (`public_html/` or subfolder). Confirm `uploads/proofs/`, `assets/images/rooms/`, `assets/images/profiles/` exist and are writable (755).
+5. **Credentials:** edit `config/db.php` (`$DB_HOST`, `$DB_USER`, `$DB_PASS`, `$DB_NAME`, timezone `Asia/Manila`). The package ships local XAMPP values — always replace them.
+6. **First sign-in:** `https://yourdomain.com/admin/login.php` with `admin / 123` → Settings → My profile → set a strong password (8+ chars, upper, lower, number, symbol), name, email, photo. Never leave `123` active publicly.
+7. **Smoke test:** see `docs/acceptance-smoke-sheet.md` (booking + proof, receipt, admin pages, email if host mail works).
+8. **Scheduled task:** Settings → System health → Generate token → add cron every 5 minutes:
+   `*/5 * * * * curl -fsS "https://yourdomain.com/checkin-cron.php?token=YOUR_TOKEN" >/dev/null 2>&1`
 
-1. Panel → **MySQL Databases** → create a database, e.g. `eavs_homestay`.
-2. Create a database user and give it **All Privileges** on that database.
-3. Note the host (usually `localhost`), database name, user and password.
+## B. Updating the live Alwaysdata site (current: v0.24.19 → v0.24.20)
 
-## 2. Import the tables
+Live facts: account `eavshomestay`, SSH host `ssh-eavshomestay.alwaysdata.net`, web root `/home/eavshomestay/www`, site `https://eavshomestay.alwaysdata.net`, live mailbox `~/admin/mail/alwaysdata.net/eavshomestay/new`, outbound mail From must be `eavshomestay@alwaysdata.net` (handled by `mail_from_address()`).
 
-1. Panel → **phpMyAdmin** → select `eavs_homestay`.
-2. **Import** → choose `database.sql` from the project folder → **Go**.
-3. Check that tables `admins`, `rooms`, `room_images`, `bookings`, `booking_events`,
-   `settings` and `login_attempts` now exist.
+Order matters: **back up → database columns → files → lint/parity → smoke → cron token**. Old code ignores new columns, so the site keeps working between steps.
 
-## 3. Upload the site
+### B1. Back up
 
-1. Panel → **File Manager** → open `public_html/` (or the subfolder you will use).
-2. Upload **everything inside** `deploy/eavs-homestay/` — keep the folders:
-   `admin/`, `assets/`, `config/`, `includes/`, `uploads/`, and the seven root
-   PHP files plus `.htaccess`.
-3. Confirm these folders exist after upload (create them if the uploader missed the
-   empty ones): `uploads/proofs/`, `assets/images/rooms/`, `assets/images/profiles/`.
+1. phpMyAdmin (`https://phpmyadmin.alwaysdata.com`) → select live DB → **Export** → save `.sql` on your laptop.
+2. Keep the live `config/db.php` untouched (it holds live credentials and returns nothing after setting `$conn`). Never overwrite it during deploy.
+3. Record a rollback copy of the live web root outside the web root, e.g. `/home/eavshomestay/eavs-v02420-backup/previous-v02419.tar.gz` (tar the current runtime files).
 
-## 4. Connect the site to the database
+### B2. Migrate the live database (idempotent)
 
-1. File Manager → `config/db.php` → **Edit**.
-2. Set `$DB_HOST`, `$DB_USER`, `$DB_PASS`, `$DB_NAME` to the values from step 1.
-3. Save.
-
-## 5. PHP settings
-
-Ask the host (or use the panel's PHP settings) for:
-
-- `upload_max_filesize = 50M`
-- `post_max_size = 256M`
-- `extension = gd` enabled
-- timezone **Asia/Manila**
-
-Without these, room photos and payment proofs larger than the default 2 MB are rejected.
-
-## 6. First sign-in (do this immediately)
-
-1. Open `https://yourdomain.com/admin/login.php`.
-2. Sign in with **admin / 123**.
-3. Settings → **My profile** → set a new strong password (8+ characters, upper + lower +
-   number + symbol), add your name and photo.
-4. Never leave the demo password active on a public site.
-
-## 7. Smoke test
-
-- Landing page, Rooms, Room details, Booking form — submit one booking with a proof photo.
-- Receipt appears, and the booking shows in Admin → Booking.
-- Admin: Dashboard, Booking, Rooms, Users, Settings, Reports all open.
-- `uploads/proofs/` receives the uploaded file.
-
-Delete that test booking afterwards (Booking → Cancel) or from phpMyAdmin.
-
-## 8. Never upload these
-
-`install.php` · `script/` · `tools/` · `docs/` · `database.sql` · `Images of the Place/` ·
-`_backup_original_20250928/` · `.git/` · `.freebuff/` · `deploy/` itself.
-
-The package already leaves them out; this list matters when copy-pasting by hand.
-
-## If something looks wrong
-
-| Symptom | Check |
-|---|---|
-| HTTP 500 | `config/db.php` credentials; MySQL is running |
-| Blank page | PHP version is below 8.1 |
-| Upload rejected | PHP upload limits from step 5 |
-| Photos save but do not show | `assets/images/rooms/` exists and is writable (755) |
-| Login says "waiting for owner approval" | The account is Pending — approve it in Admin → Users |
-
----
-
-# Updating a live site (v0.22.0 → v0.23.0)
-
-Order matters: **database first, then files.** New code expects new columns; old code ignores them, so the site keeps working between the two steps.
-
-## 1. Back up the live site
-
-1. phpMyAdmin (`https://phpmyadmin.alwaysdata.com`) → select the database → **Export** → Go. Save the `.sql` file on your laptop.
-2. In the host's file manager / FileZilla, download the live `config/db.php` (it holds the host DB credentials — the local copy does not).
-
-## 2. Migrate the live database
-
-phpMyAdmin → **SQL** tab → paste and run:
+Run in phpMyAdmin → SQL (or through the Alwaysdata SSH `mysql` client). Safe even if already present:
 
 ```sql
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS email VARCHAR(190) NULL DEFAULT NULL AFTER phone;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checkin_reminded_on DATE NULL DEFAULT NULL;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checkin_notify_pre_at DATETIME NULL DEFAULT NULL;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checkin_notify_due_at DATETIME NULL DEFAULT NULL;
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS chime TINYINT(1) NOT NULL DEFAULT 1;
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS first_name VARCHAR(80) NULL DEFAULT NULL,
+  ADD COLUMN IF NOT EXISTS mi VARCHAR(10) NULL DEFAULT NULL,
+  ADD COLUMN IF NOT EXISTS last_name VARCHAR(80) NULL DEFAULT NULL,
+  ADD COLUMN IF NOT EXISTS email VARCHAR(120) NULL DEFAULT NULL;
+ALTER TABLE rooms ADD COLUMN IF NOT EXISTS profile_image VARCHAR(255) NULL DEFAULT NULL;
 ALTER TABLE room_images ADD COLUMN IF NOT EXISTS area VARCHAR(20) NOT NULL DEFAULT 'room';
 UPDATE rooms SET capacity=10 WHERE id IN (1,2) AND capacity<10;
 ```
 
-Then check the gallery rows: `SELECT COUNT(*) FROM room_images;`
+If `bookings.image`/`amount_paid` or other v0.21–v0.24 columns are missing on a much older live DB, run `install.php` locally against a copy or compare with `database.sql` first — do not guess column names.
 
-- If it returns **0** (the v0.22.0 import created the table empty, which is why the hosted room page had no photos), seed the 12 rows:
+Quick readiness check (`checkin-cron.php?token=…&dry=1` returns `notifications.ready: true` when both check-in notify columns exist).
 
-```sql
-INSERT INTO room_images (room_id,path,area,sort_order) VALUES
-(1,'assets/images/room1/Room 1 Front View.jpg','outside',0),
-(1,'assets/images/room1/Room 1 1st Room Master Bunk Bed angle 1.jpg','room',1),
-(1,'assets/images/room1/Room 1 Second Room Double Deck Bed Angle 2.jpg','room',2),
-(1,'assets/images/room1/Room 1 Second Room double Deck Bed.jpg','room',3),
-(1,'assets/images/room1/Room 1 Dining Area angle 1.jpg','dining',4),
-(1,'assets/images/room1/Room Dining Area angle 2.jpg','dining',5),
-(1,'assets/images/room1/Room 1 Dining Area Angle 3.jpg','dining',6),
-(1,'assets/images/room1/Room 1 Dining Area Angle 4.jpg','dining',7),
-(2,'assets/images/room2/Room 2 Front View .png','outside',0),
-(2,'assets/images/room2/Room 2 Master Bed angle 1.jpg','room',1),
-(2,'assets/images/room2/Room 2 Master Bed with Dining Area Angle 1.jpg','dining',2),
-(2,'assets/images/room2/Room 2 Master Bed with Dining Area Angle 2.jpg','dining',3);
+### B3. Build and upload
+
+1. `powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-deploy.ps1` → regenerates `deploy/eavs-homestay/` (runtime files only; includes `checkin-cron.php`, `contact.php`, `find-booking.php`, `sitemap.php`, `robots.txt`, `assets/js/checkin-notify.js`).
+2. Do **not** edit or upload `deploy/eavs-homestay/config/db.php` over the live one. Either delete it from the package and upload the rest, or use the SSH tar method below which excludes `config/db.php`.
+3. SSH method (verified pattern):
+
+```bash
+# from local project root, Git Bash
+tar -czf /tmp/eavs-deploy.tar.gz -C deploy/eavs-homestay --exclude=config/db.php .
+scp -i ~/.ssh/id_ed25519_eavs /tmp/eavs-deploy.tar.gz eavshomestay@ssh-eavshomestay.alwaysdata.net:/home/eavshomestay/
+ssh -i ~/.ssh/id_ed25519_eavs eavshomestay@ssh-eavshomestay.alwaysdata.net \
+  'cd /home/eavshomestay/www && tar -xzf ../eavs-deploy.tar.gz && rm ../eavs-deploy.tar.gz'
 ```
 
-- If it returns rows already, instead run the filename backfill:
+4. **Remote verification:**
+   - `php -l` every changed PHP file under `/home/eavshomestay/www`.
+   - Compare MD5 of uploaded files (at least `checkin-cron.php`, `config/helpers.php`, `admin/settings.php`, `admin/layout.php`, `booking-success.php`, `includes/header.php`, `includes/footer.php`, `assets/js/checkin-notify.js`, `assets/css/style.css`, `assets/css/admin.css`).
+   - Confirm live `config/db.php` checksum is unchanged.
+5. Remove any temporary scripts you uploaded (none should be needed).
 
-```sql
-UPDATE room_images SET area='outside'  WHERE area='room' AND path LIKE '%Front View%';
-UPDATE room_images SET area='dining'   WHERE area='room' AND path LIKE '%Dining%';
-UPDATE room_images SET area='bathroom' WHERE area='room' AND (path LIKE '%Bath%' OR path LIKE '%Comfort%');
-UPDATE room_images SET area='kitchen'  WHERE area='room' AND path LIKE '%Kitchen%';
-```
+### B4. Smoke test live
 
-## 3. Rebuild and upload
+- Guest: `index.php`, `rooms.php`, `room-details.php?id=1`, `booking.php`, `contact.php`, `find-booking.php`, `sitemap.php` (XML) and `robots.txt` load; view source shows meta description/OG tags and `?v=20261214a` CSS.
+- Admin: sign in → Dashboard, Booking, Rooms, Users, Settings → System health; page source includes `window.EAV_CHECKIN` and `checkin-notify.js`.
+- Booking: submit one real test booking to your own email → receipt/chime → verify fee in Booking desk → guest receives payment email; check inbox + spam.
+- Check-in alerts: set check-in time near now on a today booking; Settings → System health → **Generate token** → copy URL → open URL with `&dry=1` (JSON `ok:true`, `ready:true`) → run real URL once in the T-10 window and once at/after check-in time; repeat to confirm no duplicates. Add the Alwaysdata scheduled task (Cron / Scheduled tasks panel, every 5 minutes) using the generated URL.
+- Live mailbox: check for new bounce notices in `~/admin/mail/alwaysdata.net/eavshomestay/new`; placeholder `email@gmail.com` is skipped by `mail_is_placeholder()`.
+- Phone: portrait + landscape guest booking and admin tables; no page-wide horizontal pan.
 
-1. Double-click **`build-deploy.bat`** — this regenerates `deploy/eavs-homestay/` from the current source.
-2. **Open `deploy/eavs-homestay/config/db.php` and put the live credentials back in** (host, DB name, user, password, Asia/Manila). The package ships the local XAMPP values — uploading it unedited points the live site at a database that does not exist there.
-3. Upload **everything inside** `deploy/eavs-homestay/` over the live web root (FileZilla → drag the folder contents → **Overwrite all**). Never delete `uploads/proofs/` — guest payment proofs live there, and overwriting a folder does not remove files inside it.
+### B5. Rollback
 
-## 4. Smoke test on the live site
-
-- Room details on a phone → the five tour sections appear with photos.
-- Booking → email is required, only GCash / Bank transfer, proof required, guests capped at 10.
-- Submit a real test booking to your own email → receipt page shows the email row; check the inbox **and spam** (`@mail()` may be flagged — if it never arrives, SMTP is the next step, not a code bug).
-- Admin → Booking / Rooms on a phone → no frozen columns; actions reachable by scrolling.
-- Hard-refresh the phone once (the `?v=` bumps handle CSS/JS cache).
-
-## 5. Rollback
-
-Keep the DB export and a copy of the previous web root before starting.
-
-- **Code only:** re-upload the old file backup. Safe — v0.22.0 ignores `bookings.email`, `room_images.area` and the capacity change.
-- **Database:** import the export from step 1. This drops bookings made after the export, so prefer the code-only rollback unless data is broken. The migration added no table and removed nothing.
-
----
-
-# Updating a live site (v0.24.16 → v0.24.17)
-
-No database change. Record payment now opens after the reservation fee is verified (check-in no longer required), and guests receive emails for recorded payments, both cancellation types, check-in and check-out. Guest mail uses the host's `mail()`: if messages never arrive, the host needs SMTP configured — the code already reports “could not be sent” instead of pretending.
-
-1. Rebuild the package, put the live credentials back into `deploy/eavs-homestay/config/db.php`, upload over the live web root.
-2. Smoke test: verify a test booking's fee → Record the balance before check-in → Pay column reads Paid and the guest inbox shows “Fully paid”. Cancel another test booking as Guest and as Homestay and compare the two subjects. Check in and out a test stay and confirm both emails.
-3. Confirm the guest address is real; `bookings.email` is the only recipient for these messages.
-
-**Rollback:** re-upload the previous files. No schema change to undo.
-
----
-
-# Updating a live site (v0.23.4 → v0.23.5)
-
-Same order — database first, then files. Both changes are additive and old code ignores them.
-
-```sql
-ALTER TABLE admins ADD COLUMN IF NOT EXISTS chime TINYINT(1) NOT NULL DEFAULT 1;
-ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checkin_reminded_on DATE NULL DEFAULT NULL;
-```
-
-Then rebuild the package, put the live credentials back into `deploy/eavs-homestay/config/db.php`, upload, and smoke test:
-
-- Admin sign-in → briefing popup appears once with a chime (Preferences → **Confirmation sound** turns it off).
-- Settings → Alerts → **Email alerts** four switches exist and save.
-- Alert mail needs a recipient: the signed-in account must have an email in Settings → **My profile** (or another Active, approved account must). Fresh installs seed `admin` without an email, so nothing is sent until one is saved.
-- Guest booking → receipt opens with the chime.
-
-**Rollback:** re-upload the previous files. The two new columns are unused by v0.23.4, so leaving them in place is safe.
+- **Code only:** restore previous runtime files from the rollback tar; the added columns are unused by old code and safe to leave.
+- **Database:** import the B1 export only if data is broken — this drops bookings created after the export. Prefer code-only rollback.

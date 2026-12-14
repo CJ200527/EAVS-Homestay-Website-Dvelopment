@@ -12,7 +12,7 @@ const HOLD_HOURS = 24;   // unverified bookings release their dates after this
 // which is a single value that matches no row and silently disables the guard.
 const BLOCKING_STATUSES = ['Confirmed', 'CheckedIn'];
 function blocking_status_sql() { return "'" . implode("','", BLOCKING_STATUSES) . "'"; }
-const APP_VERSION = '0.24.19';
+const APP_VERSION = '0.24.20';
 
 // ---- System settings (admin Settings page; DB overrides the constants above) --
 function settings_all() {
@@ -503,6 +503,22 @@ function mail_freemail($addr) {
     if (in_array($dom, ['gmail.com','googlemail.com','yahoo.com','ymail.com','rocketmail.com','hotmail.com','outlook.com','live.com','msn.com','aol.com','icloud.com','me.com','mac.com','mail.com','gmx.com','gmx.net','proton.me','protonmail.com','zoho.com'], true)) return true;
     return (bool)preg_match('/^yahoo\.[a-z.]+$/', $dom);
 }
+// Placeholder / disposable addresses that must never receive admin alerts: they
+// bounce and drag down the sender reputation (e.g. the live account that had
+// email@gmail.com). Conservative list so real staff inboxes are never skipped.
+function mail_is_placeholder($addr) {
+    $e = strtolower(trim((string)$addr));
+    if (!filter_var($e, FILTER_VALIDATE_EMAIL)) return true;
+    $parts = explode('@', $e, 2);
+    $local = $parts[0]; $domain = $parts[1];
+    $base = preg_replace('/[.+_-].*$/', '', $local);
+    $words = ['email','mail','test','testing','user','username','name','yourname','your','example','sample','demo','placeholder','none','noemail','no-reply','noreply','foo','bar','asdf','qwerty','temp','temporary','spam','junk'];
+    if (in_array($local, $words, true) || in_array($base, $words, true)) return true;
+    if (preg_match('/^(test|demo|example|sample|user|email|yourname|placeholder|temp)\d*$/', $local)) return true;
+    $domains = ['example.com','example.org','example.net','example.edu','test.com','test.org','test.net','invalid','invalid.com','localhost','email.com','mailinator.com','tempmail.com','guerrillamail.com','yopmail.com','10minutemail.com','trashmail.com','sharklasers.com','maildrop.cc'];
+    if (in_array($domain, $domains, true)) return true;
+    return (bool)preg_match('/\.(invalid|test|example|localhost)$/', $domain);
+}
 // RFC 2047 entry for non-ASCII subjects; raw UTF-8 in a header scores as spam.
 function mail_subject_header($subject) {
     $subject = preg_replace('/[\r\n]+/', ' ', (string)$subject);
@@ -686,7 +702,7 @@ function alert_recipients($conn) {
     $rs = $conn->query("SELECT email FROM admins WHERE active=1 AND pending=0 AND email IS NOT NULL AND email<>''");
     if ($rs) while ($r = $rs->fetch_assoc()) {
         $e = trim((string)$r['email']);
-        if (filter_var($e, FILTER_VALIDATE_EMAIL) && !in_array($e, $out, true)) $out[] = $e;
+        if (filter_var($e, FILTER_VALIDATE_EMAIL) && !mail_is_placeholder($e) && !in_array($e, $out, true)) $out[] = $e;
     }
     return $out;
 }
@@ -791,4 +807,230 @@ function alert_checkin_reminders($conn) {
         }
     }
     return $sent;
+}
+
+// ---------------------------------------------------------------------------
+// Check-in time notifications (v0.24.20): guest + admin alerts 10 minutes
+// before the check-in time and again when check-in opens. State is stored on
+// the booking (checkin_notify_pre_at / checkin_notify_due_at) so a recurring
+// scheduled task never sends the same alert twice.
+// ---------------------------------------------------------------------------
+function checkin_notify_schedule($booking) {
+    $d = trim((string)($booking['check_in'] ?? ''));
+    if ($d === '' || !valid_ymd($d)) return null;
+    $at = strtotime($d . ' ' . policy_check_in());
+    if (!$at) return null;
+    return ['at' => $at, 'pre_at' => $at - 600];
+}
+function checkin_notify_columns_ready($conn) {
+    if (!($conn instanceof mysqli) || $conn->connect_error) return false;
+    try {
+        $a = $conn->query("SHOW COLUMNS FROM bookings LIKE 'checkin_notify_pre_at'");
+        $b = $conn->query("SHOW COLUMNS FROM bookings LIKE 'checkin_notify_due_at'");
+        return $a && $a->num_rows > 0 && $b && $b->num_rows > 0;
+    } catch (Throwable $e) { return false; }
+}
+function booking_checkin_reminder_message($booking, $phase = 'pre') {
+    $site = preg_replace('/[\r\n]+/', ' ', site_info('name'));
+    $name = preg_replace('/[\r\n]+/', ' ', (string)($booking['guest_name'] ?? ''));
+    $room = preg_replace('/[\r\n]+/', ' ', (string)($booking['room_name'] ?? 'your room'));
+    $time = policy_check_in();
+    $paid = round((float)($booking['amount_paid'] ?? 0), 2);
+    $total = round((float)($booking['total_amount'] ?? 0), 2);
+    $balance = max(0, round($total - $paid, 2));
+    $ref = booking_ref($booking['id'] ?? 0);
+    if ($phase === 'due') {
+        $subject = "It's check-in time — " . $ref . ' — ' . $site;
+        $lead = [
+            'Hello ' . $name . ',',
+            '',
+            'Check-in is open now! Your stay at ' . $room . ' is ready from ' . $time . ' today.',
+        ];
+    } else {
+        $subject = 'Check-in in 10 minutes — ' . $ref . ' — ' . $site;
+        $lead = [
+            'Hello ' . $name . ',',
+            '',
+            'Your check-in at ' . $room . ' starts at ' . $time . ' today — that is in about 10 minutes.',
+        ];
+    }
+    $lines = array_merge($lead, [
+        '',
+        'Reference: ' . $ref,
+        'Room: ' . $room,
+        'Check-in from: ' . $time . ' · Check-out by: ' . policy_check_out(),
+        'Guests: ' . (int)($booking['num_guests'] ?? 1),
+        $balance > 0.004
+            ? 'Balance to settle on arrival: ' . peso($balance) . '.'
+            : 'Balance: ₱0.00 — fully paid.',
+        '',
+        $phase === 'due'
+            ? 'Please present your booking reference at the front desk. We are ready for you.'
+            : 'Please have your booking reference and remaining balance ready when you arrive.',
+    ]);
+    return ['subject' => $subject, 'body' => implode("\r\n", array_merge($lines, booking_mail_signature()))];
+}
+// Runs from the scheduled endpoint (checkin-cron.php) and is safe to call often:
+// only a Confirmed booking whose check-in is today is considered, and each phase
+// is stamped only after the mail transport accepted at least one message.
+function checkin_notifications_run($conn, $now = null) {
+    $out = ['pre' => 0, 'due' => 0, 'admin' => 0, 'ready' => true];
+    if (!($conn instanceof mysqli) || $conn->connect_error) return $out;
+    if (!checkin_notify_columns_ready($conn)) { $out['ready'] = false; return $out; }
+    $now = $now === null ? time() : (int)$now;
+    $today = date('Y-m-d', $now);
+    $guestOn = setting_bool('alert_guest_checkin', true);
+    $adminOn = setting_bool('alert_checkin', true);
+    $rs = $conn->query("SELECT b.*, r.room_name FROM bookings b JOIN rooms r ON r.id=b.room_id
+        WHERE b.check_in='" . $conn->real_escape_string($today) . "'
+          AND b.booking_status='Confirmed'
+          AND (b.checkin_notify_pre_at IS NULL OR b.checkin_notify_due_at IS NULL)
+        ORDER BY b.id");
+    $link = site_base_url();
+    while ($rs && ($b = $rs->fetch_assoc())) {
+        $sch = checkin_notify_schedule($b);
+        if (!$sch) continue;
+        $ref = booking_ref($b['id']);
+        $markPre = function () use ($conn, $b) {
+            $up = $conn->prepare("UPDATE bookings SET checkin_notify_pre_at=NOW() WHERE id=? AND checkin_notify_pre_at IS NULL");
+            $up->bind_param('i', $b['id']); $up->execute(); $up->close();
+        };
+        $markDue = function ($skipPre) use ($conn, $b) {
+            $sql = $skipPre
+                ? "UPDATE bookings SET checkin_notify_pre_at=COALESCE(checkin_notify_pre_at,NOW()), checkin_notify_due_at=NOW() WHERE id=? AND checkin_notify_due_at IS NULL"
+                : "UPDATE bookings SET checkin_notify_due_at=NOW() WHERE id=? AND checkin_notify_due_at IS NULL";
+            $up = $conn->prepare($sql);
+            $up->bind_param('i', $b['id']); $up->execute(); $up->close();
+        };
+        // T-10: only while we are actually inside the 10-minute window. A task
+        // that runs late skips straight to the check-in-time alert below.
+        if ($now >= $sch['pre_at'] && $now < $sch['at'] && empty($b['checkin_notify_pre_at'])) {
+            $m = booking_checkin_reminder_message($b, 'pre');
+            $guestOk = $guestOn && guest_mail_to($b['email'] ?? '', $m['subject'], $m['body']);
+            $adminOk = 0;
+            if ($adminOn) {
+                $body = implode("\r\n", [
+                    $b['guest_name'] . ' checks in at ' . $b['room_name'] . ' in about 10 minutes (' . policy_check_in() . ').',
+                    '',
+                    'Reference: ' . $ref,
+                    'Guests: ' . (int)$b['num_guests'],
+                    'Phone: ' . ($b['phone'] ?: '—'),
+                    'Payment: ' . $b['payment_status'] . ' · ' . $b['booking_status'],
+                    '',
+                    'The guest was also notified' . ($guestOk ? '.' : ' (guest email not sent or disabled).'),
+                    $link !== '' ? 'Open the booking desk: ' . $link . '/admin/bookings.php' : '',
+                    '',
+                    site_info('name'),
+                ]);
+                $adminOk = alert_mail($conn, 'Check-in in 10 minutes: ' . $ref . ' — ' . $b['guest_name'], $body);
+            }
+            if ($guestOk || $adminOk > 0) { $markPre(); $out['pre']++; $out['admin'] += $adminOk; }
+        }
+        // T: when check-in opens.
+        if ($now >= $sch['at'] && empty($b['checkin_notify_due_at'])) {
+            $m = booking_checkin_reminder_message($b, 'due');
+            $guestOk = $guestOn && guest_mail_to($b['email'] ?? '', $m['subject'], $m['body']);
+            $adminOk = 0;
+            if ($adminOn) {
+                $body = implode("\r\n", [
+                    $b['guest_name'] . ' can check in now at ' . $b['room_name'] . ' (check-in opens ' . policy_check_in() . ').',
+                    '',
+                    'Reference: ' . $ref,
+                    'Guests: ' . (int)$b['num_guests'],
+                    'Phone: ' . ($b['phone'] ?: '—'),
+                    'Payment: ' . $b['payment_status'] . ' · ' . $b['booking_status'],
+                    '',
+                    'The guest was also notified' . ($guestOk ? '.' : ' (guest email not sent or disabled).'),
+                    $link !== '' ? 'Open the booking desk: ' . $link . '/admin/bookings.php' : '',
+                    '',
+                    site_info('name'),
+                ]);
+                $adminOk = alert_mail($conn, 'Check-in time now: ' . $ref . ' — ' . $b['guest_name'], $body);
+            }
+            if ($guestOk || $adminOk > 0) { $markDue(true); $out['due']++; $out['admin'] += $adminOk; }
+        }
+    }
+    return $out;
+}
+// Clean, JSON-ready item describing one booking's check-in notifications. Used by
+// the admin/guest in-app bubbles, the scheduled endpoint's feed and any future
+// companion app (timestamps are unix seconds; ISO strings are also included).
+function checkin_notify_item($booking) {
+    $sch = checkin_notify_schedule($booking);
+    if (!$sch) return null;
+    $id = (int)($booking['id'] ?? 0);
+    $ref = booking_ref($id);
+    $guest = (string)($booking['guest_name'] ?? '');
+    $room = (string)($booking['room_name'] ?? 'your room');
+    $time = policy_check_in();
+    $preSent = !empty($booking['checkin_notify_pre_at'] ?? null);
+    $dueSent = !empty($booking['checkin_notify_due_at'] ?? null);
+    $tz = date_default_timezone_get();
+    return [
+        'key' => 'bk' . $id,
+        'booking_id' => $id,
+        'ref' => $ref,
+        'guest' => $guest,
+        'room' => $room,
+        'guests' => (int)($booking['num_guests'] ?? 1),
+        'check_in' => (string)($booking['check_in'] ?? ''),
+        'check_in_time' => $time,
+        'check_out' => (string)($booking['check_out'] ?? ''),
+        'pre_at' => $sch['pre_at'],
+        'due_at' => $sch['at'],
+        'pre_at_iso' => date('c', $sch['pre_at']),
+        'due_at_iso' => date('c', $sch['at']),
+        'timezone' => $tz,
+        'pre_sent' => $preSent,
+        'due_sent' => $dueSent,
+        'title_pre' => 'Check-in in 10 minutes',
+        'body_pre' => $guest . ' · ' . $room . ' — check-in starts at ' . $time . '.',
+        'title_due' => 'Check-in time now',
+        'body_due' => $guest . ' · ' . $room . ' is ready to check in now.',
+    ];
+}
+// Confirmed bookings checking in today (or one booking when $onlyId > 0).
+function checkin_notifications_feed($conn, $now = null, $onlyId = 0) {
+    $out = [];
+    if (!($conn instanceof mysqli) || $conn->connect_error) return $out;
+    $now = $now === null ? time() : (int)$now;
+    $today = date('Y-m-d', $now);
+    $onlyId = (int)$onlyId;
+    $sql = "SELECT b.id,b.guest_name,b.email,b.phone,b.num_guests,b.check_in,b.check_out,
+                   b.booking_status,b.payment_status,b.amount_paid,b.total_amount,
+                   b.checkin_notify_pre_at,b.checkin_notify_due_at,r.room_name
+            FROM bookings b JOIN rooms r ON r.id=b.room_id
+            WHERE b.booking_status='Confirmed'";
+    if ($onlyId > 0) {
+        $sql .= " AND b.id=" . $onlyId;
+    } else {
+        $sql .= " AND b.check_in='" . $conn->real_escape_string($today) . "'";
+    }
+    $sql .= " ORDER BY b.id";
+    try { $rs = $conn->query($sql); } catch (Throwable $e) { return $out; }
+    while ($rs && ($b = $rs->fetch_assoc())) {
+        $item = checkin_notify_item($b);
+        if ($item) $out[] = $item;
+    }
+    return $out;
+}
+// One run of the scheduled endpoint's work. $dryRun skips all writes/mail.
+function checkin_cron_run($conn, $dryRun = false) {
+    $out = [
+        'expired' => 0,
+        'reminders' => 0,
+        'notifications' => ['pre' => 0, 'due' => 0, 'admin' => 0, 'ready' => true],
+        'feed' => [],
+    ];
+    if (!($conn instanceof mysqli) || $conn->connect_error) return $out;
+    if ($dryRun) {
+        $out['notifications']['ready'] = checkin_notify_columns_ready($conn);
+        $out['feed'] = checkin_notifications_feed($conn);
+        return $out;
+    }
+    if (function_exists('money_expire_stale_holds')) $out['expired'] = money_expire_stale_holds($conn);
+    $out['reminders'] = alert_checkin_reminders($conn);
+    $out['notifications'] = checkin_notifications_run($conn);
+    $out['feed'] = checkin_notifications_feed($conn);
+    return $out;
 }

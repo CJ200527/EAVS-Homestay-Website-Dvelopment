@@ -21,11 +21,12 @@ foreach ($f in @('admin\dashboard.php','admin\bookings.php','admin\rooms.php','a
                  'config\helpers.php','config\money.php','config\image.php','config\pdf.php',
                  'config\session.php','config\room-save.php','config\booking-save.php','assets\js\booking-desk.js','.htaccess',
                  'index.php','rooms.php','room-details.php',
-                 'booking.php','booking-success.php','check-availability.php','terms.php',
+                 'booking.php','booking-success.php','check-availability.php','terms.php','checkin-cron.php',
+                 'find-booking.php','contact.php','sitemap.php','robots.txt',
                  'includes\header.php','includes\footer.php','includes\terms-content.php','includes\booking-receipt.php',
                  'assets\css\receipt.css','assets\js\receipt.js',
                  'assets\css\style.css','assets\css\admin.css','assets\css\reports.css',
-                 'assets\js\main.js','assets\js\motion.js','assets\js\gallery.js','assets\js\admin.js','assets\js\chime.js',
+                 'assets\js\main.js','assets\js\motion.js','assets\js\gallery.js','assets\js\admin.js','assets\js\chime.js','assets\js\checkin-notify.js',
                  'assets\css\uploads.css','assets\css\room-editor.css',
                  'assets\js\uploads.js','assets\js\room-editor.js','assets\js\offers.js',
                  'database.sql','install.php')) {
@@ -67,12 +68,17 @@ foreach ($p in $pages) {
 
 Write-Host "`n[4] Route status" -ForegroundColor Cyan
 foreach ($u in @('index.php','rooms.php','room-details.php?id=1','booking.php',
-                 'booking-success.php?id=9','terms.php',
+                 'booking-success.php?id=9','terms.php','contact.php','find-booking.php','sitemap.php','robots.txt',
                  'check-availability.php?room_id=1&check_in=2026-10-25&check_out=2026-10-27',
                  'admin/settings.php','admin/settings.php?tab=booking',
                  'admin/reports.php','admin/report-bookings.php','admin/report-revenue.php','admin/report-occupancy.php')) {
     try { $r = Invoke-WebRequest "$base/$u" -UseBasicParsing -TimeoutSec 15; Ok "$($r.StatusCode)  $u" }
     catch { Bad "ERR $u" }
+}
+try { $r = Invoke-WebRequest "$base/checkin-cron.php" -UseBasicParsing -TimeoutSec 15; Bad 'checkin-cron.php answered without a token' }
+catch {
+    $st = [int]$_.Exception.Response.StatusCode
+    if ($st -eq 403 -or $st -eq 503) { Ok "$st  checkin-cron.php rejects a missing token" } else { Bad "ERR checkin-cron.php ($st)" }
 }
 
 Write-Host "`n[5] Booking POST smoke test" -ForegroundColor Cyan

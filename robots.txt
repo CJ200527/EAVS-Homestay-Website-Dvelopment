@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /uploads/
+Disallow: /config/
+Disallow: /includes/
+Disallow: /booking-success.php
+Disallow: /check-availability.php
+Disallow: /checkin-cron.php
+Disallow: /find-booking.php
+
+Sitemap: https://eavshomestay.alwaysdata.net/sitemap.php

@@ -159,6 +159,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['save'] ?? '') === 'alerts'
       'alert_email' => !empty($_POST['alert_email']) ? '1' : '0',
       'alert_booking' => !empty($_POST['alert_booking']) ? '1' : '0',
       'alert_checkin' => !empty($_POST['alert_checkin']) ? '1' : '0',
+      'alert_guest_checkin' => !empty($_POST['alert_guest_checkin']) ? '1' : '0',
       'alert_signin' => !empty($_POST['alert_signin']) ? '1' : '0',
       'login_max_attempts' => (string)$aMax,
       'login_lock_seconds' => (string)$aLock,
@@ -167,6 +168,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['save'] ?? '') === 'alerts'
     flash('Alert and access settings saved.');
     header('Location: settings.php?tab=alerts'); exit;
   }
+}
+
+/* ---------------- POST: scheduled task token (owner only) ---------------- */
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['save'] ?? '') === 'cron_token') {
+  if (!$owner) { flash('Only the owner can manage the scheduled task.', 'error'); header('Location: settings.php?tab=profile'); exit; }
+  $had = trim((string)setting('cron_token', '')) !== '';
+  setting_save($conn, ['cron_token' => bin2hex(random_bytes(24))]);
+  flash(($had ? 'Scheduled task token regenerated' : 'Scheduled task token generated') . '. Copy the new endpoint URL into Alwaysdata.');
+  header('Location: settings.php?tab=system'); exit;
 }
 
 /* ---------------- POST: preferences ---------------- */
@@ -231,6 +241,7 @@ $nDep = $isPost('alerts') ? !empty($_POST['notif_departures']) : setting_bool('n
 $aMail = $isPost('alerts') ? !empty($_POST['alert_email']) : setting_bool('alert_email', true);
 $aBook = $isPost('alerts') ? !empty($_POST['alert_booking']) : setting_bool('alert_booking', true);
 $aChk = $isPost('alerts') ? !empty($_POST['alert_checkin']) : setting_bool('alert_checkin', true);
+$aGuestChk = $isPost('alerts') ? !empty($_POST['alert_guest_checkin']) : setting_bool('alert_guest_checkin', true);
 $aSgn = $isPost('alerts') ? !empty($_POST['alert_signin']) : setting_bool('alert_signin', true);
 
 $meRm = (int)($me['reduce_motion'] ?? 0) === 1;
@@ -389,8 +400,12 @@ admin_strip('Settings', 'Your account, the homestay and how bookings behave', ''
             <span class="form-check form-switch"><input class="form-check-input" type="checkbox" name="alert_booking" value="1" <?php echo $aBook ? 'checked' : ''; ?>></span>
           </label>
           <label class="set-switch-row">
-            <span><b>Arrival-day reminders</b><small>One email on each day a guest is checking in.</small></span>
+            <span><b>Arrival-day reminders</b><small>One email on each day a guest is checking in, plus the 10-minutes-before and check-in-time alerts sent by the scheduled task.</small></span>
             <span class="form-check form-switch"><input class="form-check-input" type="checkbox" name="alert_checkin" value="1" <?php echo $aChk ? 'checked' : ''; ?>></span>
+          </label>
+          <label class="set-switch-row">
+            <span><b>Guest check-in time alerts</b><small>Email each guest 10 minutes before their check-in time and again when check-in opens (requires the scheduled task under System health).</small></span>
+            <span class="form-check form-switch"><input class="form-check-input" type="checkbox" name="alert_guest_checkin" value="1" <?php echo $aGuestChk ? 'checked' : ''; ?>></span>
           </label>
           <label class="set-switch-row">
             <span><b>Admin sign-in alerts</b><small>When someone signs in to the admin.</small></span>
@@ -464,6 +479,17 @@ admin_strip('Settings', 'Your account, the homestay and how bookings behave', ''
       $free = @disk_free_space(__DIR__ . '/..');
       $total = @disk_total_space(__DIR__ . '/..');
       $writable = is_writable(__DIR__ . '/../assets/images') && is_writable(__DIR__ . '/../uploads');
+      $cronReady = checkin_notify_columns_ready($conn);
+      $cronToken = trim((string)setting('cron_token', ''));
+      $cronBase = rtrim(site_base_url(), '/');
+      $cronUrl = ($cronBase !== '' ? $cronBase : 'https://your-site') . '/checkin-cron.php?token=' . ($cronToken !== '' ? $cronToken : 'YOUR_TOKEN');
+      $cronLastRaw = trim((string)setting('checkin_cron_last_run', ''));
+      $cronLastTs = $cronLastRaw !== '' ? strtotime($cronLastRaw) : false;
+      $cronPreN = 0; $cronDueN = 0;
+      if ($cronReady) {
+        $cr = $conn->query("SELECT COALESCE(SUM(checkin_notify_pre_at IS NOT NULL),0) p, COALESCE(SUM(checkin_notify_due_at IS NOT NULL),0) d FROM bookings WHERE check_in=CURDATE()");
+        if ($cr) { $crow = $cr->fetch_assoc(); $cronPreN = (int)$crow['p']; $cronDueN = (int)$crow['d']; }
+      }
     ?>
     <section class="ad-card glass set-card">
       <div class="set-head"><span class="set-ic tone-green"><svg><use href="#a-server"/></svg></span>
@@ -497,6 +523,29 @@ admin_strip('Settings', 'Your account, the homestay and how bookings behave', ''
         </div>
       </details>
     </section>
+    <?php if ($owner): ?>
+    <section class="ad-card glass set-card">
+      <div class="set-head"><span class="set-ic tone-wood"><svg><use href="#a-cal"/></svg></span>
+        <div><h3 class="serif">Scheduled task — check-in notifications</h3><p>Runs the 10-minutes-before and check-in-time alerts, arrival-day reminders and expired-hold cleanup. Owners only.</p></div>
+      </div>
+      <?php if (!$cronReady): ?>
+        <div class="set-note">The database is missing the notification columns. Import <b>database.sql</b> (or re-run the local updater) so the scheduled task can record what it sent.</div>
+      <?php endif; ?>
+      <div class="set-grid">
+        <div><label class="form-label">Today's check-in alerts sent</label><input class="form-control" value="<?php echo $cronPreN; ?> before check-in · <?php echo $cronDueN; ?> at check-in time" readonly></div>
+        <div><label class="form-label">Last run</label><input class="form-control" value="<?php echo $cronLastTs ? esc(date('M j, Y g:i a', $cronLastTs)) : 'Not run yet'; ?>" readonly></div>
+      </div>
+      <label class="form-label mt-3" for="cronUrl">Endpoint URL</label>
+      <div class="input-group"><input id="cronUrl" class="form-control" value="<?php echo esc($cronUrl); ?>" readonly onfocus="this.select()"><a class="btn btn-outline-secondary" href="<?php echo esc($cronToken !== '' ? $cronUrl . '&dry=1' : '#'); ?>" target="_blank" rel="noopener">Test</a></div>
+      <p class="set-help">Add this command to Alwaysdata → Advanced → Scheduled tasks (every 5 minutes), or call the URL from any external cron / companion app with the token in the <code>token</code> query parameter or <code>X-EAV-Token</code> header:</p>
+      <pre class="set-cron-cmd"><code>*/5 * * * * curl -fsS "<?php echo esc($cronUrl); ?>" &gt;/dev/null 2&gt;&amp;1</code></pre>
+      <p class="set-help">The endpoint is safe to call often: each alert is recorded on the booking once sent, so duplicates never fire. The test link adds <code>&amp;dry=1</code> and changes nothing.</p>
+      <form method="post" class="set-actions">
+        <input type="hidden" name="save" value="cron_token">
+        <button class="btn btn-ocean btn-pill btn-arrow"><span><?php echo $cronToken !== '' ? 'Regenerate token' : 'Generate token'; ?></span></button>
+      </form>
+    </section>
+    <?php endif; ?>
 <?php endif; ?>
   </div>
 </div>

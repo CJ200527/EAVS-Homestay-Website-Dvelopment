@@ -7,7 +7,7 @@ $ftrPhone = site_info('phone'); $ftrEmail = site_info('email'); $ftrFb = site_in
   <div class="container py-5">
     <div class="row">
       <div class="col-md-3"><h5 class="serif">About us</h5><p><?php echo esc(site_info('tagline')); ?></p></div>
-      <div class="col-md-3"><h5 class="serif">Quick Links</h5><p class="mb-1"><a href="index.php#about">About</a></p><p class="mb-1"><a href="index.php#amenities">Activities</a></p><p class="mb-1"><a href="rooms.php">Rooms</a></p><p class="mb-1"><a href="booking.php">Booking</a></p><p class="mb-1"><a href="terms.php">Terms &amp; Conditions</a></p></div>
+      <div class="col-md-3"><h5 class="serif">Quick Links</h5><p class="mb-1"><a href="index.php#about">About</a></p><p class="mb-1"><a href="index.php#amenities">Activities</a></p><p class="mb-1"><a href="rooms.php">Rooms</a></p><p class="mb-1"><a href="booking.php">Booking</a></p><p class="mb-1"><a href="contact.php">Contact</a></p><p class="mb-1"><a href="find-booking.php">Find my booking</a></p><p class="mb-1"><a href="terms.php">Terms &amp; Conditions</a></p></div>
       <div class="col-md-3"><h5 class="serif">Contact</h5><p class="mb-1">📍 <?php echo esc($ftrAddr); ?></p><?php if($ftrPhone): ?><p class="mb-1">📞 <a href="tel:<?php echo esc(phone_href($ftrPhone)); ?>"><?php echo esc($ftrPhone); ?></a></p><?php endif; ?><?php if($ftrEmail): ?><p class="mb-1">✉️ <a href="mailto:<?php echo esc($ftrEmail); ?>"><?php echo esc($ftrEmail); ?></a></p><?php endif; ?><?php if($ftrFb): ?><p class="mb-1">🔗 <a href="<?php echo esc($ftrFb); ?>" target="_blank" rel="noopener">Facebook page</a></p><?php endif; ?></div>
       <div class="col-md-3"><h5 class="serif">Payment</h5><p>GCash • Bank transfer<br><small>₱<?php echo number_format(policy_fee(),0); ?> reservation fee only.</small></p><a href="booking.php" class="btn btn-light btn-pill btn-sm btn-arrow"><span>Book Direct</span></a></div>
     </div>
@@ -44,9 +44,10 @@ $ftrPhone = site_info('phone'); $ftrEmail = site_info('email'); $ftrFb = site_in
   </div>
 </div>
 <!-- Offline mode: local bundle. CDN fallback: https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js -->
-<script src="assets/js/main.js?v=20261208c"></script>
+<script src="assets/js/main.js?v=20261214a"></script>
 <script src="assets/js/uploads.js?v=20261208c"></script>
 <script src="assets/js/motion.js?v=20261207p"></script>
-<script src="assets/js/chime.js?v=20261206m"></script>
+<script src="assets/js/chime.js?v=20261214a"></script>
+<script src="assets/js/checkin-notify.js?v=20261214a"></script>
 </body>
 </html>

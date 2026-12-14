@@ -14,7 +14,8 @@ New-Item -ItemType Directory -Path $out -Force | Out-Null
 $files = @(
     '.htaccess',
     'index.php', 'rooms.php', 'room-details.php', 'booking.php',
-    'booking-success.php', 'check-availability.php', 'terms.php'
+    'booking-success.php', 'check-availability.php', 'terms.php',
+    'checkin-cron.php', 'find-booking.php', 'contact.php', 'sitemap.php', 'robots.txt'
 )
 foreach ($f in $files) { Copy-Item -LiteralPath (Join-Path $src $f) -Destination $out }
 

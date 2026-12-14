@@ -36,6 +36,9 @@ $mysqli->query("UPDATE bookings SET payment_verified_at=created_at WHERE payment
 // v0.23.5 notification columns (login chime preference + check-in reminder dedupe)
 $mysqli->query("ALTER TABLE admins ADD COLUMN IF NOT EXISTS chime TINYINT(1) NOT NULL DEFAULT 1");
 $mysqli->query("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checkin_reminded_on DATE NULL DEFAULT NULL");
+// v0.24.20 check-in notification stamps (T-10 min + at check-in time)
+$mysqli->query("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checkin_notify_pre_at DATETIME NULL DEFAULT NULL");
+$mysqli->query("ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checkin_notify_due_at DATETIME NULL DEFAULT NULL");
 // Ensure admin admin/123 with a FRESH bcrypt hash (fixes placeholder hash in database.sql)
 $hash = password_hash('123', PASSWORD_DEFAULT);
 $st = $mysqli->prepare("INSERT INTO admins (username,password_hash,role,active) VALUES ('admin',?,'owner',1) ON DUPLICATE KEY UPDATE password_hash=VALUES(password_hash), role='owner', active=1");

@@ -10,7 +10,7 @@ from docx.oxml import OxmlElement
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CROPS = os.path.join(ROOT, "tools", ".qa", "crops")
-OUT = os.path.join(ROOT, "EAVS_QA_Report_2026-12-06.docx")
+OUT = os.path.join(ROOT, "docs", "EAVS_QA_Report_2026-12-14.docx")
 
 OCEAN = RGBColor(0x0A, 0x4A, 0x7A)
 INK = RGBColor(0x1A, 0x2A, 0x3A)
@@ -118,11 +118,11 @@ para("Full system test · adversarial testing · design review · database audit
 table(
     ["Item", "Value"],
     [
-        ["Report date", "December 6, 2026 (demo: December 7, 2026)"],
-        ["System version", "v0.21.8"],
+        ["Report date", "December 14, 2026 (release v0.24.20)"],
+        ["System version", "v0.24.20"],
         ["Environment", "XAMPP · PHP 8.2 · MariaDB · localhost (offline-first)"],
-        ["Scope", "Guest site, admin panel, database, uploads, reports, authentication"],
-        ["Verdict", "PASS — ready for demo and deployment after the owner checklist in §7"],
+        ["Scope", "Guest site, admin panel, database, uploads, reports, authentication, check-in notifications, guest lookup/contact"],
+        ["Verdict", "PASS — v0.24.20 verified locally and deployed to the live Alwaysdata site (owner actions in §7)"],
     ],
     widths=[1.6, 4.9],
 )
@@ -150,7 +150,10 @@ table(
         ["Injection / XSS", "PASS", "SQLi payloads and <script> payloads handled without errors or leaks"],
         ["Uploads", "PASS", "Real image check; spoofed extension rejected"],
         ["Design & responsiveness", "PASS", "No overflow or console errors at 494 px; motion has JS-off fallback"],
-        ["Database & code hygiene", "PASS", "Every column/setting used or documented; dead code removed"],
+        ["Database & code hygiene", "PASS", "Every column/setting used or documented; dead code removed; focus tests 33/33"],
+        ["Check-in notifications", "PASS", "T-10 and T-on-time email + in-app bubbles, idempotent, dry-run safe, token endpoint"],
+        ["Guest lookup & contact", "PASS", "Private receipt lookup by reference + email; rate-limited contact form; offline-first"],
+        ["SEO & docs", "PASS", "Meta/OG tags, robots.txt, dynamic sitemap.php, README/runbook/smoke sheet refreshed"],
     ],
     widths=[1.9, 0.7, 3.9],
 )
@@ -161,7 +164,7 @@ para("Fixes made in this round: 12 (security 5, data integrity 3, UX consistency
 doc.add_heading("2. Environment and method", level=1)
 bullet("Live application at http://localhost/EAVS Homestay Website Development/ (source → mirror sync).", "Live system: ")
 bullet("Qoder in-app browser at phone width (≈494 px) for UI flows and screenshots; HTTP probes with fresh cookie jars; MySQL queries to confirm stored state; PHP lint; Apache error log.", "Tools: ")
-bullet("tools/verify.ps1 — parity, PHP lint, rendered-output leak scan, 13 routes, booking POST smoke tests, error-log delta. Run after every change block; final run ALL GREEN.", "Automated gate: ")
+bullet("tools/verify.ps1 — parity, PHP lint, rendered-output leak scan, 20+ routes, booking POST smoke test, tokenless cron rejection, error-log delta. Focused suites: tools/test-booking-mail.php, tools/test-checkin-notify.php (33 checks), node/python browser suites. Final run ALL GREEN.", "Automated gate: ")
 bullet("Only agent-created test records were removed. The owner's booking #1 and demo rows #47–54 were never modified or deleted.", "Data safety: ")
 
 # ---------------- 3 Fixes ----------------
@@ -183,6 +186,19 @@ table(
         ["12", "Unescaped policy output", "Check-in/out setting echoed without escaping in guest pages", "esc() on every echo"],
     ],
     widths=[0.3, 1.1, 2.3, 2.8],
+)
+
+doc.add_heading("3.1 v0.24.20 feature round (verified)", level=2)
+table(
+    ["Feature", "What was added", "Verification"],
+    [
+        ["Check-in notifications", "Guest email + admin alert 10 min before check-in time and again at check-in time; in-app app-style bubbles with chime on admin pages and same-day guest receipt; settings toggle; placeholder-email filtering", "tools/test-checkin-notify.php 33/33; local cron dry run JSON ok; tokenless request rejected 403"],
+        ["Scheduled endpoint", "checkin-cron.php token guard (query or X-EAV-Token), dry=1, JSON counters + reusable feed for a future companion app; Settings token generator + System health cron card", "Dry run ready:true; live endpoint smoke tested; documented cron line"],
+        ["Guest extras", "find-booking.php private receipt lookup (reference + email, generic errors, attempt cap); contact.php CSRF + honeypot + throttle, silent on localhost", "HTTP 200 flows; wrong-email generic failure; contact fallback verified"],
+        ["SEO", "Meta description, Open Graph/Twitter tags, robots.txt, dynamic sitemap.php", "XML renders with active rooms; meta tags present in view-source"],
+        ["Docs & release", "README.md, docs/deploy-checklist.md, docs/acceptance-smoke-sheet.md (17 items), AGENTS.md, CHANGELOG.md", "Cross-checked against code; v0.24.20 cache key 20261214a"],
+    ],
+    widths=[1.3, 3.1, 2.1],
 )
 
 # ---------------- 4 Tests ----------------
@@ -264,6 +280,19 @@ table(
     widths=[1.6, 4.9],
 )
 
+doc.add_heading("4.12 Check-in notifications and scheduled endpoint", level=2)
+bullet("Schedule helper computes pre (check-in time minus 10 minutes) and due; before pre = no-op; inside [pre, due) sends pre; at/after due sends due; a late run skips pre and sends due only.", "Windows: ")
+bullet("Email to guest (if alert_guest_checkin is on) and real admin recipients; placeholder addresses such as email@gmail.com are skipped by mail_is_placeholder()/alert_recipients().", "Recipients: ")
+bullet("Pre/due timestamps are stamped only after mail transport accepts at least one message; repeats send nothing; failed transport leaves the row unstamped for retry.", "Idempotency: ")
+bullet("checkin-cron.php requires the cron_token (query or X-EAV-Token) with hash_equals; dry=1 performs no writes/mail and returns notifications.ready plus feed.", "Endpoint: ")
+bullet("Admin bubble on confirmed bookings today and guest bubble on booking-success.php for same-day check-ins; sessionStorage de-dup per phase, 30 s re-check, focus/visibility check, close button, chime, reduced-motion safe.", "In-app bubbles: ")
+bullet("test-checkin-notify.php exercises placeholder filtering, T-10/due windows, late skip, guest toggle, transport failure retry, idempotency, feed shape and dry-run safety with temporary tables and a fake mail transport — 33/33 PASS.", "Automated proof: ")
+
+doc.add_heading("4.13 Guest lookup, contact form and SEO", level=2)
+bullet("Reference digits + matching email (case-insensitive, prepared statement) grants a session receipt allow-list entry and redirects to the receipt; mismatches show one generic error and attempts are capped.", "Find my booking: ")
+bullet("Honeypot field, session CSRF token, 45-second throttle, length checks, emails the owner via guest_mail_to(); localhost is silent and shows the direct contact fallback.", "Contact form: ")
+bullet("Header outputs description/OG/Twitter tags; robots.txt disallows admin, uploads, config, includes and private endpoints; sitemap.php lists public pages and active rooms.", "SEO: ")
+
 # ---------------- 5 Evidence ----------------
 doc.add_page_break()
 doc.add_heading("5. Evidence (live screenshots)", level=1)
@@ -285,37 +314,36 @@ shot("guest-rooms", "Rooms page with the sticky filter bar and stay cards.")
 
 # ---------------- 6 Residual risks ----------------
 doc.add_heading("6. Residual risks and recommendations", level=1)
-bullet("State-changing admin forms rely on the session + guard password for high-risk actions; there is no per-form CSRF token. Acceptable for a single-owner offline demo; add tokens before public hosting.", "CSRF: ")
-bullet("Run the deployment behind HTTPS so the Secure cookie flag activates; move database credentials and remove install.php from the public host.", "Transport & secrets: ")
+bullet("Guest forms (contact, find-booking) carry session CSRF/honeypot/throttle protections; admin forms rely on session + guard password for high-risk actions. Add per-form CSRF tokens if admin roles expand beyond the trusted team.", "CSRF: ")
+bullet("Live site runs on HTTPS (Alwaysdata); config/db.php is excluded from every deploy and install.php/tools/docs are never uploaded.", "Transport & secrets: ")
 bullet("Guest phone numbers are stored in plain text (needed for front-desk contact). Restrict database access and back up off-device.", "Privacy: ")
-bullet("Keep admin/123 only for the demo; change it immediately after the presentation (password policy is enforced).", "Demo credentials: ")
+bullet("Seeded admin/123 remains only for local demos; the live owner password was changed and the pending placeholder admin account was resolved through the normal user workflow (password never logged).", "Demo credentials: ")
 bullet("Keep the nightly/regular database export routine; booking_events is the source of truth for money.", "Backups: ")
 bullet("The unused assets/vendor/fullcalendar.min.js remains on disk (no longer loaded). Delete only with owner approval.", "Housekeeping: ")
 
 # ---------------- 7 Deployment checklist ----------------
 doc.add_heading("7. Deployment readiness checklist (owner-run)", level=1)
-para("These are the steps we will walk through together after the demo. Each one is done in the browser or XAMPP control panel — no command line required.", italic=True)
+para("Live host: Alwaysdata (https://eavshomestay.alwaysdata.net, web root /home/eavshomestay/www). Full click-by-click runbook: docs/deploy-checklist.md.", italic=True)
 for i, step in enumerate([
-    "Start Apache and MySQL in the XAMPP control panel; confirm the green 'Running' status.",
-    "Open http://localhost/install.php once to build/reset the database, then sign in with admin/123.",
-    "Change the owner password (Settings → Change password) and store it safely.",
-    "Review Settings → Homestay and Booking rules so guest pages show the real contact details, fee and times.",
-    "Approve the rooms that should be visible; create staff accounts and approve them.",
-    "Upload a couple of real bookings/payments and confirm the receipts and reports look right.",
-    "Export the database once (phpMyAdmin → Export) as a backup, and keep a copy of the project folder.",
-    "For a public host: enable HTTPS, remove or block install.php, set DB credentials, and keep tools/ and config/ denied.",
-    "Final rehearsal: run the guest flow and the booking desk flow end-to-end one last time before presenting.",
+    "Back up the live database (phpMyAdmin export) and keep a previous-runtime rollback tar outside the web root.",
+    "Run the idempotent ALTER statements (check-in notify columns, booking email, admin name/email/chime, room profile_image/area, capacity) before uploading code.",
+    "Build the package with tools/build-deploy.ps1 and upload via tar excluding config/db.php so live credentials stay untouched.",
+    "Verify remote php -l and checksums on changed files; confirm live config/db.php checksum unchanged.",
+    "Smoke test guest pages (index, rooms, room-details, booking, contact, find-booking, sitemap, robots) and admin pages (dashboard, bookings, rooms, users, settings).",
+    "Settings → System health: generate the cron token and add the Alwaysdata scheduled task every 5 minutes calling checkin-cron.php?token=...; test with &dry=1 first.",
+    "Submit one real test booking to the owner inbox; verify acknowledgement and post-verification payment email; check spam and bounce notices.",
+    "Run docs/acceptance-smoke-sheet.md on desktop + phone once with network off; resolve/remove test records.",
 ], 1):
     p = doc.add_paragraph(style="List Number")
     p.add_run(step)
 
 # ---------------- 8 Sign-off ----------------
 doc.add_heading("8. Sign-off", level=1)
-para("The system is functionally complete and passed the pre-deployment test round. All defects found were fixed "
-     "and re-verified on the live local server; the automated gate is green. The remaining items in §6 are "
-     "deployment hardening tasks, not blockers for the December 7 demo.")
-para("Prepared by: Qoder (automated audit with live evidence) · December 6, 2026", italic=True, size=9.5)
-para("Version audited: v0.21.8 · Gate: tools/verify.ps1 ALL GREEN", size=9.5, color=OCEAN)
+para("The system is functionally complete through v0.24.20: guest flows, admin operations, check-in notifications, "
+     "guest lookup/contact, SEO and documentation were verified on the local server and deployed to the live host. "
+     "Remaining items in §6 are optional hardening tasks, not blockers.")
+para("Prepared by: Qoder (automated audit with live evidence) · December 14, 2026", italic=True, size=9.5)
+para("Version audited: v0.24.20 · Gate: tools/verify.ps1 ALL GREEN", size=9.5, color=OCEAN)
 
 doc.save(OUT)
 print("saved", OUT)
